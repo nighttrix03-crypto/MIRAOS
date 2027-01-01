@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="zde-cleaner">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#a3e635"/><stop offset="1" stop-color="#4d7c0f"/>
+</linearGradient></defs>
+<rect x="6" y="6" width="116" height="116" rx="28" fill="url(#g)"/>
+<rect x="6.5" y="6.5" width="115" height="115" rx="27.5" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="1"/>
+<path stroke="rgba(255,255,255,.96)" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M82 22l24 24"/><path stroke="rgba(255,255,255,.96)" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M72 32l24 24-13 13-24-24z"/><path stroke="rgba(255,255,255,.96)" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M59 45l24 24-9 22-37-37z"/><path stroke="rgba(255,255,255,.96)" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M40 76l-8 18M52 84l-4 14"/>
+</svg>

@@ -1,0 +1,20 @@
+[Unit]
+Description=zde Unified Shell (GTK4: panel + launcher + settings)
+Documentation=file://@PREFIX@/share/doc/zde/README.md
+Requires=zde-compositor.service
+After=zde-compositor.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+Environment=XDG_RUNTIME_DIR=%t
+Environment=ZDE_IPC_SOCKET=%t/zde/ipc.sock
+Environment=GSK_RENDERER=gl
+Environment=PYTHONPATH=@PREFIX@/share/zde/shell
+# يكتشف الشل مقبس Wayland الخاص بالمركّب عبر حدث IPC "ready" قبل GTK init.
+ExecStart=/usr/bin/python3 -m zde_shell
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=graphical-session.target

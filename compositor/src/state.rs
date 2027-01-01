@@ -1,0 +1,728 @@
+use std::{
+    collections::HashMap,
+    ffi::OsString,
+    io::{self, Write},
+    os::unix::net::UnixStream,
+    sync::{Arc, atomic::{AtomicBool, Ordering}},
+    time::Instant,
+};
+
+use serde_json::{Value, json};
+use smithay::{
+    desktop::{PopupManager, Space, Window, WindowSurfaceType, layer_map_for_output},
+    input::{Seat, SeatState},
+    reexports::{
+        calloop::{
+            EventLoop, Interest, LoopSignal, Mode, PostAction, channel, generic::Generic,
+        },
+        wayland_protocols::xdg::shell::server::xdg_toplevel,
+        wayland_server::{
+            Display, DisplayHandle,
+            backend::{ClientData, ClientId, DisconnectReason},
+            protocol::wl_surface::WlSurface,
+        },
+    },
+    utils::{Logical, Point, Rectangle},
+    wayland::{
+        compositor::{CompositorClientState, CompositorState, with_states},
+        output::OutputManagerState,
+        selection::data_device::DataDeviceState,
+        shell::{
+            wlr_layer::{Layer, WlrLayerShellState},
+            xdg::{XdgShellState, XdgToplevelSurfaceData},
+        },
+        shm::ShmState,
+        socket::ListeningSocketSource,
+    },
+};
+
+use crate::ipc::{KIND_EVENT, frame};
+use crate::layout::apply_layout;
+
+pub const WORKSPACES: usize = 5;
+/// ارتفاع منطقة الشريط المحجوزة (كبسولة عائمة بهوامش) — يطابق PANEL_HEIGHT في panel.py.
+pub const PANEL_HEIGHT: i32 = 46;
+pub const WINDOW_MARGIN: i32 = 16;
+
+/// وضع تخطيط النوافذ
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutMode {
+    Tiling,
+    Floating,
+}
+
+impl LayoutMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Tiling => "tiling",
+            Self::Floating => "floating",
+        }
+    }
+
+    pub fn toggle(self) -> Self {
+        match self {
+            Self::Tiling => Self::Floating,
+            Self::Floating => Self::Tiling,
+        }
+    }
+}
+
+pub struct ZdeState {
+    pub start_time: Instant,
+    pub socket_name: OsString,
+    pub display_handle: DisplayHandle,
+    pub space: Space<Window>,
+    pub loop_signal: LoopSignal,
+    pub popups: PopupManager,
+
+    // Smithay protocol states
+    pub compositor_state: CompositorState,
+    pub xdg_shell_state: XdgShellState,
+    pub layer_shell_state: WlrLayerShellState,
+    pub shm_state: ShmState,
+    /// يُنشئ global الخاص بـ xdg-output؛ يُحتفظ به طوال عمر الـ Compositor
+    #[allow(dead_code)]
+    pub output_manager_state: OutputManagerState,
+    pub seat_state: SeatState<ZdeState>,
+    pub data_device_state: DataDeviceState,
+    pub seat: Seat<Self>,
+
+    // State authority
+    pub active_workspace: usize,
+    pub workspace_windows: [Vec<Window>; WORKSPACES],
+    /// مقابس غير حاجزة للعملاء المتصلين؛ تُدار كلها على خيط حلقة الأحداث واحد.
+    pub ipc_clients: Vec<UnixStream>,
+    /// طلب إعادة رسم مُجمَّع (رسالة واحدة على الأكثر في الطابور) → خمول بلا حلقات رسم
+    pub redraw_tx: Option<channel::Sender<()>>,
+    pub redraw_pending: Arc<AtomicBool>,
+    pub layout_mode: LayoutMode,
+    /// نسبة الجزء الرئيسي في تخطيط Master-Stack.
+    pub split_ratio: f32,
+    /// الفجوة بين النوافذ (بكسل منطقي)، قابلة للضبط من تطبيق الإعدادات.
+    pub gap: i32,
+    /// معرّف رقمي مستقر لكل نافذة (لشريط المهام عبر IPC).
+    pub window_seq: u64,
+    pub window_ids: HashMap<Window, u64>,
+    /// مواضع النوافذ في الوضع الحر، محفوظة حسب هوية النافذة.
+    pub floating_geos: HashMap<Window, Rectangle<i32, Logical>>,
+    /// نافذة ملء الشاشة لكل مساحة عمل (إن وُجدت).
+    pub workspace_fullscreen: [Option<Window>; WORKSPACES],
+    /// علم لقطة شاشة معلّقة؛ يلتقطها مسار الرسم بعد العرض التالي.
+    pub screenshot_pending: bool,
+    /// سياسة الطاقة عند الخمول (بالثواني؛ 0 = معطّل).
+    pub idle_blank_secs: u32,
+    pub idle_suspend_secs: u32,
+    /// آخر نشاط مستخدم (لوحة/فأرة)؛ تُحدَّث من أحداث الإدخال.
+    pub last_activity: Instant,
+    /// الشاشة مُطفأة (سياسة الخمول)؛ يرسم مسار الرسم إطاراً أسود.
+    pub screen_blank: bool,
+    /// يُمنع تكرار إرسال systemctl suspend حتى نشاط جديد.
+    pub suspend_fired: bool,
+}
+
+impl ZdeState {
+    pub fn new(
+        event_loop: &mut EventLoop<Self>,
+        display: Display<Self>,
+        wayland_name: &str,
+    ) -> Self {
+        let start_time = Instant::now();
+        let dh = display.handle();
+
+        let compositor_state = CompositorState::new::<Self>(&dh);
+        let xdg_shell_state = XdgShellState::new::<Self>(&dh);
+        let layer_shell_state = WlrLayerShellState::new::<Self>(&dh);
+        let shm_state = ShmState::new::<Self>(&dh, vec![]);
+        let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
+        let data_device_state = DataDeviceState::new::<Self>(&dh);
+        let popups = PopupManager::default();
+
+        let mut seat_state = SeatState::new();
+        let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "zde");
+        seat.add_keyboard(Default::default(), 200, 25)
+            .expect("failed to add keyboard");
+        seat.add_pointer();
+
+        let socket_name = Self::init_wayland_listener(display, event_loop, wayland_name);
+        let loop_signal = event_loop.get_signal();
+
+        Self {
+            start_time,
+            socket_name,
+            display_handle: dh,
+            space: Space::default(),
+            loop_signal,
+            popups,
+            compositor_state,
+            xdg_shell_state,
+            layer_shell_state,
+            shm_state,
+            output_manager_state,
+            seat_state,
+            data_device_state,
+            seat,
+            active_workspace: 0,
+            workspace_windows: std::array::from_fn(|_| Vec::new()),
+            ipc_clients: Vec::new(),
+            redraw_tx: None,
+            redraw_pending: Arc::new(AtomicBool::new(false)),
+            layout_mode: LayoutMode::Tiling,
+            split_ratio: 0.55,
+            gap: crate::layout::WINDOW_GAP,
+            window_seq: 1,
+            window_ids: HashMap::new(),
+            floating_geos: HashMap::new(),
+            workspace_fullscreen: std::array::from_fn(|_| None),
+            screenshot_pending: false,
+            idle_blank_secs: 300,
+            idle_suspend_secs: 900,
+            last_activity: start_time,
+            screen_blank: false,
+            suspend_fired: false,
+        }
+    }
+
+    /// يسجّل نشاط المستخدم؛ يرجع true إذا تغيّرت حالة الشاشة (يلزم إعادة رسم).
+    pub fn note_activity(&mut self) -> bool {
+        let was_blank = self.screen_blank;
+        self.last_activity = Instant::now();
+        self.suspend_fired = false;
+        self.screen_blank = false;
+        was_blank
+    }
+
+    /// فحص دورية للخمول: يرجع (تغيّرت حالة الإطفاء، يجب السكون).
+    pub fn check_idle(&mut self) -> (bool, bool) {
+        let idle = self.last_activity.elapsed().as_secs();
+        let mut blank_changed = false;
+        if self.idle_blank_secs > 0
+            && !self.screen_blank
+            && idle >= u64::from(self.idle_blank_secs)
+        {
+            self.screen_blank = true;
+            blank_changed = true;
+        }
+        let mut suspend = false;
+        if self.idle_suspend_secs > 0
+            && !self.suspend_fired
+            && idle >= u64::from(self.idle_suspend_secs)
+        {
+            self.suspend_fired = true;
+            suspend = true;
+        }
+        (blank_changed, suspend)
+    }
+
+    /// يُستدعى عند أي commit أو تغيير حالة؛ لا يجمّد ولا يتراكم في الطابور.
+    pub fn request_redraw(&self) {
+        if let Some(tx) = &self.redraw_tx
+            && !self.redraw_pending.swap(true, Ordering::AcqRel)
+        {
+            let _ = tx.send(());
+        }
+    }
+
+    fn init_wayland_listener(
+        display: Display<Self>,
+        event_loop: &mut EventLoop<Self>,
+        name: &str,
+    ) -> OsString {
+        let listening_socket = match ListeningSocketSource::with_name(name) {
+            Ok(source) => source,
+            Err(err) => {
+                tracing::warn!(?err, "fixed wayland name unavailable, falling back to auto");
+                ListeningSocketSource::new_auto().expect("failed to create wayland listener")
+            }
+        };
+        let socket_name = listening_socket.socket_name().to_os_string();
+
+        event_loop
+            .handle()
+            .insert_source(listening_socket, move |client_stream, _, state| {
+                if let Err(err) = state
+                    .display_handle
+                    .insert_client(client_stream, Arc::new(ClientState::default()))
+                {
+                    tracing::warn!(?err, "failed to insert wayland client");
+                }
+            })
+            .expect("failed to insert wayland listener");
+
+        event_loop
+            .handle()
+            .insert_source(
+                Generic::new(display, Interest::READ, Mode::Level),
+                |_, display, state| {
+                    // display لا يُسقَط أبداً خلال عمر الحلقة
+                    unsafe {
+                        if let Err(err) = display.get_mut().dispatch_clients(state) {
+                            tracing::warn!(?err, "wayland dispatch error");
+                        }
+                    }
+                    Ok(PostAction::Continue)
+                },
+            )
+            .expect("failed to insert wayland display source");
+
+        socket_name
+    }
+
+    /// يرسل حدثاً إلى كل العملاء دون أي حجب: عند EAGAIN يُسقَط الحدث
+    /// (كل أحداثنا قابلة للدمج وتُعاد عند التغيير التالي).
+    pub fn broadcast(&mut self, value: Value) {
+        let bytes = frame(KIND_EVENT, &value);
+        let mut alive = Vec::with_capacity(self.ipc_clients.len());
+        for mut stream in self.ipc_clients.drain(..) {
+            match stream.write(&bytes) {
+                Ok(_) => alive.push(stream),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => alive.push(stream),
+                Err(_) => { /* عميل مغلق: يُزال */ }
+            }
+        }
+        self.ipc_clients = alive;
+    }
+
+    pub fn send_ready(&self, stream: &mut UnixStream) {
+        let value = json!({
+            "event": "ready",
+            "wayland_socket": self.socket_name.to_string_lossy(),
+            "workspaces": WORKSPACES,
+            "active": self.active_workspace,
+        });
+        let _ = stream.write(&frame(KIND_EVENT, &value));
+    }
+
+    pub fn handle_command(&mut self, cmd: &Value) {
+        let Some(name) = cmd.get("cmd").and_then(Value::as_str) else {
+            return;
+        };
+        match name {
+            "exec" => {
+                // نمرّر السطر كاملاً إلى غلاف shell لأن أوامر .desktop تحتوي
+                // حججاً ورموزاً (%u وغيرها بعد تنقيتها)، وكذلك أوامر التثبيت
+                // التفاعلية مثل: foot -e bash -lc 'dnf install -y vlc'.
+                if let Some(command_line) = cmd.get("arg").and_then(Value::as_str) {
+                    if !command_line.trim().is_empty() {
+                        self.spawn_client(command_line);
+                    }
+                }
+            }
+            "close" => {
+                if let Some(window) = self.active_window() {
+                    if let Some(toplevel) = window.toplevel() {
+                        toplevel.send_close();
+                    }
+                }
+            }
+            "list_windows" => self.broadcast_windows(),
+            "focus_window" => {
+                if let Some(id) = cmd.get("arg").and_then(Value::as_u64) {
+                    if let Some((ws, window)) = self.window_by_id(id) {
+                        if ws != self.active_workspace {
+                            self.set_workspace(ws);
+                        }
+                        self.focus_window(&window);
+                    }
+                }
+            }
+            "close_window" => {
+                if let Some(id) = cmd.get("arg").and_then(Value::as_u64) {
+                    if let Some((_ws, window)) = self.window_by_id(id) {
+                        if let Some(toplevel) = window.toplevel() {
+                            toplevel.send_close();
+                        }
+                    }
+                }
+            }
+            "workspace" => {
+                if let Some(index) = cmd.get("arg").and_then(Value::as_u64) {
+                    self.set_workspace(index as usize);
+                }
+            }
+            "layout" => {
+                if let Some(mode) = cmd.get("arg").and_then(Value::as_str) {
+                    self.set_layout_mode(if mode == "floating" {
+                        LayoutMode::Floating
+                    } else {
+                        LayoutMode::Tiling
+                    });
+                }
+            }
+            "toggle_layout" => self.toggle_layout(),
+            "set_gap" => {
+                if let Some(gap) = cmd.get("arg").and_then(Value::as_i64) {
+                    // نطاق آمن يمنع قيماً سالبة أو فجوات تبتلع الشاشة.
+                    self.gap = (gap as i32).clamp(0, 64);
+                    self.relayout_active();
+                    self.broadcast(json!({"event": "gap", "value": self.gap}));
+                }
+            }
+            "set_idle_policy" => {
+                // arg = {"blank": ثوانٍ, "suspend": ثوانٍ}؛ الصفر = معطّل.
+                if let Some(arg) = cmd.get("arg").and_then(Value::as_object) {
+                    self.idle_blank_secs = arg
+                        .get("blank")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0)
+                        .try_into()
+                        .unwrap_or(0);
+                    self.idle_suspend_secs = arg
+                        .get("suspend")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0)
+                        .try_into()
+                        .unwrap_or(0);
+                    self.note_activity();
+                    self.request_redraw();
+                }
+            }
+            "set_keyboard_layout" => {
+                // تبديل تخطيط XKB حياً دون إعادة تشغيل المركّب.
+                if let Some(layout) = cmd.get("arg").and_then(Value::as_str) {
+                    if let Some(keyboard) = self.seat.get_keyboard() {
+                        let config = smithay::input::keyboard::XkbConfig {
+                            layout: layout.into(),
+                            ..Default::default()
+                        };
+                        if keyboard.set_xkb_config(self, config).is_ok() {
+                            self.broadcast(json!({"event": "keyboard_layout", "layout": layout}));
+                        }
+                    }
+                }
+            }
+            "fullscreen" => {
+                if let Some(window) = self.active_window() {
+                    self.set_fullscreen(&window, true);
+                }
+            }
+            "unfullscreen" => {
+                if let Some(window) = self.active_window() {
+                    self.set_fullscreen(&window, false);
+                }
+            }
+            "screenshot" => {
+                // تُلتقط من الإطار التالي في مسار الرسم (حيث يتوفر renderer).
+                // request_redraw يضمن حدوث إطار حتى لو كانت الشاشة خاملة.
+                self.screenshot_pending = true;
+                self.request_redraw();
+            }
+            "toggle_launcher" => {
+                // اختصار Mod+D يصل للمركّب؛ يبث الحدث للشل ليبدّل نافذة المشغّل.
+                self.broadcast(json!({"event": "toggle_launcher"}));
+            }
+            "refocus" => {
+                // تُغلق طبقة مثل قائمة ابدأ فيعود التركيز إلى النافذة النشطة.
+                if let Some(window) = self.active_window() {
+                    self.focus_window(&window);
+                } else if let Some(keyboard) = self.seat.get_keyboard() {
+                    keyboard.set_focus(
+                        self,
+                        Option::<WlSurface>::None,
+                        smithay::utils::SERIAL_COUNTER.next_serial(),
+                    );
+                }
+            }
+            "quit" => self.loop_signal.stop(),
+            "ping" => self.broadcast(json!({"event": "pong"})),
+            "dock_panel" => { /* يُعالَج في new_toplevel عبر عنوان zde-panel */ }
+            _ => tracing::warn!(name, "unknown IPC command"),
+        }
+    }
+
+    /// يشغّل عميلاً (طرفية/قفل/تطبيق) داخل جلسة ZDE.
+    ///
+    /// ضروري لأن بيئة المركّب نفسها تحمل WAYLAND_DISPLAY الخاص بسطح المضيف
+    /// (الذي يستخدمه winit للرسم)، لذا نعيد توجيه الابن إلى مقبس ZDE.
+    pub fn spawn_client(&self, command_line: &str) {
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.arg("-c").arg(command_line);
+        cmd.env("WAYLAND_DISPLAY", self.socket_name.as_os_str());
+        if let Ok(runtime) = std::env::var("XDG_RUNTIME_DIR") {
+            cmd.env("XDG_RUNTIME_DIR", runtime);
+        }
+        cmd.env("XDG_CURRENT_DESKTOP", "ZDE");
+        cmd.stdin(std::process::Stdio::null());
+        cmd.stdout(std::process::Stdio::null());
+        cmd.stderr(std::process::Stdio::null());
+        if let Err(err) = cmd.spawn() {
+            tracing::warn!(?err, command_line, "client spawn failed");
+        }
+    }
+
+    /// يشغّل شاشة القفل المستقلة.
+    pub fn spawn_lock(&self) {
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
+        let lock = format!("{home}/.local/bin/zde-lock");
+        self.spawn_client(&lock);
+    }
+
+    /// يشغّل مساعد Mira AI (Mod+A أو زر الشريط).
+    pub fn spawn_ai(&self) {
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
+        let ai = format!("{home}/.local/bin/mira-ai");
+        self.spawn_client(&ai);
+    }
+
+    pub fn active_window(&self) -> Option<Window> {
+        self.workspace_windows[self.active_workspace].last().cloned()
+    }
+
+    /// يمنح النافذة معرّفاً رقمياً مستقراً طوال عمر الجلسة.
+    pub fn register_window(&mut self, window: &Window) -> u64 {
+        if let Some(id) = self.window_ids.get(window) {
+            return *id;
+        }
+        let id = self.window_seq;
+        self.window_seq = self.window_seq.saturating_add(1);
+        self.window_ids.insert(window.clone(), id);
+        id
+    }
+
+    fn window_id(&self, window: &Window) -> u64 {
+        self.window_ids.get(window).copied().unwrap_or(0)
+    }
+
+    /// يبحث عن نافذة بمعرّفها الرقمي عبر كل مساحات العمل.
+    pub fn window_by_id(&self, id: u64) -> Option<(usize, Window)> {
+        for (ws, list) in self.workspace_windows.iter().enumerate() {
+            for window in list {
+                if self.window_ids.get(window).copied() == Some(id) {
+                    return Some((ws, window.clone()));
+                }
+            }
+        }
+        None
+    }
+
+    /// يبث قائمة النوافذ المفتوحة (لشريط المهام التفاعلي).
+    pub fn broadcast_windows(&mut self) {
+        let active = self.active_workspace;
+        let active_id = self
+            .workspace_windows[active]
+            .last()
+            .map(|w| self.window_id(w));
+        let mut items = Vec::new();
+        for (ws, list) in self.workspace_windows.iter().enumerate() {
+            for window in list {
+                let (title, app_id) = window
+                    .toplevel()
+                    .and_then(|t| toplevel_info(t.wl_surface()))
+                    .unwrap_or((None, None));
+                let id = self.window_id(window);
+                items.push(json!({
+                    "id": id,
+                    "title": title,
+                    "app_id": app_id,
+                    "workspace": ws,
+                    "active": active_id == Some(id),
+                }));
+            }
+        }
+        self.broadcast(json!({"event": "windows", "items": items}));
+    }
+
+    pub fn set_workspace(&mut self, index: usize) {
+        if index >= WORKSPACES || index == self.active_workspace {
+            return;
+        }
+        // إخفاء نوافذ المساحة الحالية (تبقى في workspace_windows).
+        for window in self.workspace_windows[self.active_workspace].iter() {
+            self.space.unmap_elem(window);
+        }
+
+        self.active_workspace = index;
+
+        // relayout_active يعيد map_element لكل نوافذ المساحة الجديدة ويضبط أحجامها.
+        self.relayout_active();
+
+        if let Some(window) = self.active_window() {
+            self.focus_window(&window);
+        } else if let Some(keyboard) = self.seat.get_keyboard() {
+            keyboard.set_focus(
+                self,
+                Option::<WlSurface>::None,
+                smithay::utils::SERIAL_COUNTER.next_serial(),
+            );
+            self.emit_focus();
+        }
+
+        self.broadcast(json!({"event": "workspace", "active": index}));
+        self.broadcast_windows();
+    }
+
+    pub fn set_layout_mode(&mut self, mode: LayoutMode) {
+        self.layout_mode = mode;
+        self.relayout_active();
+        self.broadcast(json!({"event": "layout", "mode": mode.as_str()}));
+    }
+
+    /// تبديل وضع التخطيط Tiling ↔ Floating (Mod+Space).
+    pub fn toggle_layout(&mut self) {
+        let next = self.layout_mode.toggle();
+        self.set_layout_mode(next);
+    }
+
+    /// يعيد حساب هندسة نوافذ مساحة العمل النشطة وتطبيقها.
+    ///
+    /// يُستدعى فقط عند تغيّر حقيقي في مجموعة النوافذ أو وضع العرض، وليس في
+    /// حلقة الرسم، حتى لا نُرسل configures متكررة أو نُجمّد الخيط.
+    pub fn relayout_active(&mut self) {
+        let Some(output) = self.space.outputs().next().cloned() else {
+            return;
+        };
+        // نستنسخ القيم المطلوبة قبل الاستعارات المتغيّرة المتعددة لـ self.
+        let windows = self.workspace_windows[self.active_workspace].clone();
+        let fullscreen = self.workspace_fullscreen[self.active_workspace].clone();
+        let mode = self.layout_mode;
+        let ratio = self.split_ratio;
+
+        apply_layout(
+            &mut self.space,
+            &output,
+            &windows,
+            fullscreen.as_ref(),
+            mode,
+            ratio,
+            self.gap,
+            &mut self.floating_geos,
+        );
+        self.request_redraw();
+    }
+
+    /// ملء/إلغاء ملء الشاشة لنافذة مع تتبّع الحالة لكل مساحة عمل وإعادة التخطيط.
+    pub fn set_fullscreen(&mut self, window: &Window, fullscreen: bool) {
+        if let Some(toplevel) = window.toplevel() {
+            toplevel.with_pending_state(|state| {
+                if fullscreen {
+                    state.states.set(xdg_toplevel::State::Fullscreen);
+                } else {
+                    state.states.unset(xdg_toplevel::State::Fullscreen);
+                }
+            });
+            let _ = toplevel.send_pending_configure();
+        }
+
+        // حدّد المساحة التي تنتمي إليها النافذة (أو النشطة افتراضياً).
+        let workspace = self
+            .workspace_windows
+            .iter()
+            .position(|list| list.iter().any(|w| w == window))
+            .unwrap_or(self.active_workspace);
+
+        if fullscreen {
+            self.workspace_fullscreen[workspace] = Some(window.clone());
+        } else if self.workspace_fullscreen[workspace].as_ref() == Some(window) {
+            self.workspace_fullscreen[workspace] = None;
+        }
+
+        if workspace == self.active_workspace {
+            self.relayout_active();
+        }
+        self.request_redraw();
+    }
+
+    /// إزالة نافذة دُمّرت من كل الهياكل ثم إعادة التخطيط وإعلام الشل.
+    pub fn remove_window(&mut self, window: &Window) {
+        for list in self.workspace_windows.iter_mut() {
+            if let Some(pos) = list.iter().position(|w| w == window) {
+                list.remove(pos);
+            }
+        }
+        for fs in self.workspace_fullscreen.iter_mut() {
+            if fs.as_ref() == Some(window) {
+                *fs = None;
+            }
+        }
+        self.floating_geos.remove(window);
+        self.window_ids.remove(window);
+        self.space.unmap_elem(window);
+        self.relayout_active();
+        self.emit_focus();
+        self.broadcast_windows();
+    }
+
+    /// مطابقة سطح xdg_toplevel مع النافذة المخزّنة في مساحات العمل.
+    pub fn find_window_for_surface(&self, surface: &WlSurface) -> Option<Window> {
+        self.workspace_windows
+            .iter()
+            .flatten()
+            .find(|w| {
+                w.toplevel()
+                    .is_some_and(|t| t.wl_surface() == surface)
+            })
+            .cloned()
+    }
+
+    pub fn window_origin(&self) -> Point<i32, Logical> {
+        (WINDOW_MARGIN, PANEL_HEIGHT + WINDOW_MARGIN).into()
+    }
+
+    pub fn focus_window(&mut self, window: &Window) {
+        self.space.raise_element(window, true);
+        for wl in &mut self.workspace_windows {
+            if let Some(pos) = wl.iter().position(|w| w == window) {
+                let w = wl.remove(pos);
+                wl.push(w);
+            }
+        }
+        if let Some(toplevel) = window.toplevel() {
+            let serial = smithay::utils::SERIAL_COUNTER.next_serial();
+            self.seat
+                .get_keyboard()
+                .unwrap()
+                .set_focus(self, Some(toplevel.wl_surface().clone()), serial);
+        }
+        self.emit_focus();
+        self.broadcast_windows();
+    }
+
+    /// Hit-test مع مراعاة layer surfaces (الشريط) فوق النوافذ العادية
+    pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+        if let Some(output) = self.space.outputs().next() {
+            let map = layer_map_for_output(output);
+            for layer in [Layer::Overlay, Layer::Top, Layer::Bottom, Layer::Background] {
+                if let Some(surface) = map.layer_under(layer, pos) {
+                    let geo = map.layer_geometry(surface)?;
+                    return surface
+                        .surface_under(pos - geo.loc.to_f64(), WindowSurfaceType::ALL)
+                        .map(|(s, p)| (s, (p + geo.loc).to_f64()));
+                }
+            }
+        }
+        self.space.element_under(pos).and_then(|(window, location)| {
+            window
+                .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
+                .map(|(s, p)| (s, (p + location).to_f64()))
+        })
+    }
+
+    pub fn emit_focus(&mut self) {
+        let info = self.active_window().and_then(|window| {
+            let surface = window.toplevel()?.wl_surface();
+            toplevel_info(surface)
+        });
+        let (title, app_id) = match info {
+            Some((title, app_id)) => (Value::from(title), Value::from(app_id)),
+            None => (Value::Null, Value::Null),
+        };
+        self.broadcast(json!({"event": "focus", "title": title, "app_id": app_id}));
+    }
+}
+
+/// (title, app_id) من حالة xdg_toplevel المُثبَّتة
+pub fn toplevel_info(surface: &WlSurface) -> Option<(Option<String>, Option<String>)> {
+    with_states(surface, |states| {
+        let data = states.data_map.get::<XdgToplevelSurfaceData>()?.lock().ok()?;
+        Some((data.title.clone(), data.app_id.clone()))
+    })
+}
+
+#[derive(Default)]
+pub struct ClientState {
+    pub compositor_state: CompositorClientState,
+}
+
+impl ClientData for ClientState {
+    fn initialized(&self, _client_id: ClientId) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}

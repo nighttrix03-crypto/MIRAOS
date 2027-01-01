@@ -1,0 +1,17 @@
+/* ZDE theme: monokai_pro — مولّد تلقائياً */
+
+@define-color base #2d2a2e;
+@define-color mantle #221f22;
+@define-color surface rgba(45,42,46,0.86);
+@define-color solid_surface #3a3539;
+@define-color surface_alt #4a4449;
+@define-color overlay #5b555c;
+@define-color text #fcfcfa;
+@define-color accent #ffd866;
+@define-color accent_strong #a9dc76;
+@define-color accent_fg #221f22;
+@define-color border rgba(255,216,102,.22);
+@define-color success #a9dc76;
+@define-color warning #ffd866;
+@define-color danger #ff6188;
+@define-color shadow rgba(0,0,0,.55);

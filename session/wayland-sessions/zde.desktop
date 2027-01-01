@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=ZDE
+Name[ar]=زد إي
+Comment=Zero-Freeze Desktop Environment (Smithay + GTK4)
+Comment[ar]=بيئة سطح مكتب خفيفة بلا تجميد
+Exec=zde-session
+TryExec=zde-session
+Type=Application
+DesktopNames=ZDE
+X-Session-Type=wayland

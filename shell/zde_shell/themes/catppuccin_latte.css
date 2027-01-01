@@ -1,0 +1,17 @@
+/* ZDE theme: catppuccin_latte — مولّد تلقائياً */
+
+@define-color base #eff1f5;
+@define-color mantle #e6e9ef;
+@define-color surface rgba(239,241,245,0.88);
+@define-color solid_surface #ffffff;
+@define-color surface_alt #ccd0da;
+@define-color overlay #bcc0cc;
+@define-color text #4c4f69;
+@define-color accent #1e66f5;
+@define-color accent_strong #7287fd;
+@define-color accent_fg #ffffff;
+@define-color border rgba(30,102,245,.18);
+@define-color success #40a02b;
+@define-color warning #df8e1d;
+@define-color danger #d20f39;
+@define-color shadow rgba(60,60,90,.28);

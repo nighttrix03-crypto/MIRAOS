@@ -1,0 +1,460 @@
+"""قائمة ابدأ احترافية: بحث فوري + تصنيفات + أيقونات وأوصاف + تثبيت ذكي + طاقة.
+
+إصلاح مشكلة البحث الفارغ: الفهرس الآن دائم في الذاكرة؛ تُعاد استخدام العناصر
+التي لم يتغير mtime لملف .desktop بدل حذفها عند كل ضغطة مفتاح.
+"""
+
+from __future__ import annotations
+
+import configparser
+import os
+import shlex
+import shutil
+import subprocess
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Pango", "1.0")
+from gi.repository import Gdk, Gtk, Pango  # noqa: E402
+
+try:
+    gi.require_version("Gtk4LayerShell", "1.0")
+    from gi.repository import Gtk4LayerShell  # noqa: E402
+
+    HAS_LAYER_SHELL = True
+except (ValueError, ImportError):
+    HAS_LAYER_SHELL = False
+
+_FIELD_CODES = __import__("re").compile(r"%[fFuUdDnNickvm]")
+
+
+def _locale_codes() -> list[str]:
+    """رموز اللغة المفضلة: لغة ZDE المحفوظة ثم LANG/LC_ALL."""
+    codes: list[str] = []
+    try:
+        from .. import preferences  # تفادي استيراد ثقيل عند عدم الحاجة
+        codes.append(str(preferences.load().get("language", "en")))
+    except Exception:
+        pass
+    for env in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        v = os.environ.get(env)
+        if v and v not in ("C", "POSIX"):
+            codes.append(v.split(".")[0].replace("_", "-"))
+            codes.append(v.split("_")[0])
+    out: list[str] = []
+    for c in codes:
+        c = c.replace("_", "-")
+        if c and c not in out:
+            out.append(c)
+        base = c.split("-")[0]
+        if base and base not in out:
+            out.append(base)
+    return out or ["en"]
+
+
+def _localized(sec, key: str) -> str:
+    """يقرأ Name[lang] حسب اللغة المختارة مع سقوط إلى Name."""
+    for code in _locale_codes():
+        val = sec.get(f"{key}[{code}]")
+        if val:
+            return val
+    return sec.get(key, "") or ""
+
+# (المعرّف، الاسم العربي، كلمات التصنيف المطابقة من .desktop)
+CATEGORIES: list[tuple[str, str, tuple[str, ...]]] = [
+    ("all", "الكل", ()),
+    ("internet", "إنترنت", ("Network", "WebBrowser", "Email", "Chat", "Telephony",
+                            "News", "P2P", "FileTransfer", "InstantMessaging")),
+    ("media", "وسائط", ("AudioVideo", "Audio", "Video", "Music", "Graphics",
+                        "Photography", "AudioVideoEditing", "Player")),
+    ("dev", "تطوير", ("Development", "IDE", "Debugger", "GUIDesigner", "Programming",
+                      "RevisionControl", "WebDevelopment")),
+    ("system", "نظام", ("System", "Monitor", "Security", "FileManager", "Terminal",
+                        "Filesystem", "Core", "Settings", "PackageManager")),
+    ("settings", "إعدادات", ("Settings", "DesktopSettings", "HardwareSettings",
+                            "Preferences", "X-XFCE-SettingsDialog")),
+]
+
+
+def _desktop_dirs() -> list[Path]:
+    dirs = [Path.home() / ".local/share/applications"]
+    data_dirs = os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
+    dirs.extend(Path(p) / "applications" for p in data_dirs.split(":") if p)
+    return dirs
+
+
+def detect_package_managers() -> list[tuple[str, str, str]]:
+    """(id, label, install_command_template) للأوامر غير التفاعلية الأساسية."""
+    managers: list[tuple[str, str, str]] = []
+    if shutil.which("dnf"):
+        managers.append(("dnf", "DNF", "sudo dnf install -y {pkg}"))
+    if shutil.which("pacman"):
+        managers.append(("pacman", "Pacman", "sudo pacman -S --needed --noconfirm {pkg}"))
+    if shutil.which("apt-get"):
+        managers.append(("apt", "APT", "sudo apt-get update && sudo apt-get install -y {pkg}"))
+    if shutil.which("flatpak"):
+        managers.append(("flatpak", "Flatpak", "flatpak install -y flathub {pkg}"))
+    if shutil.which("snap"):
+        managers.append(("snap", "Snap", "sudo snap install {pkg}"))
+    return managers
+
+
+def _run_in_foot(command: str) -> str:
+    """يغلف أمر التثبيت في طرفية foot تُغلق تلقائياً بعد انتهاء الأمر."""
+    inner = f"{command}; echo; echo ' انتهى — تُغلق النافذة تلقائياً'; sleep 2"
+    return "foot -e sh -c " + shlex.quote(inner)
+
+
+class Launcher(Gtk.ApplicationWindow):
+    def __init__(self, app: Gtk.Application, on_exec):
+        super().__init__(application=app)
+        self.on_exec = on_exec
+        self._index: dict[str, tuple[float, dict]] = {}
+        self._entries: list[dict] = []
+        self._active_cat = "all"
+        self._last_query = ""
+
+        self.set_decorated(False)
+        self.set_default_size(660, 620)
+        self.add_css_class("zde-launcher")
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        card.add_css_class("zde-launcher-card")
+        self.set_child(card)
+
+        # البحث
+        self.search = Gtk.SearchEntry()
+        self.search.add_css_class("zde-search")
+        self.search.set_placeholder_text("ابحث عن تطبيق أو إعداد…  (مثال: firefox, vlc)")
+        self.search.connect("search-changed", lambda _e: self._refresh())
+        self.search.connect("activate", lambda _e: self._activate_first())
+        card.append(self.search)
+
+        # التصنيفات
+        self.cat_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self.cat_box.add_css_class("zde-cats")
+        self._cat_buttons: dict[str, Gtk.Button] = {}
+        for cid, label, _match in CATEGORIES:
+            btn = Gtk.Button(label=label)
+            btn.add_css_class("zde-cat")
+            btn.connect("clicked", lambda _b, c=cid: self._set_category(c))
+            self._cat_buttons[cid] = btn
+            self.cat_box.append(btn)
+        card.append(self.cat_box)
+        self._update_cat_styles()
+
+        # القائمة
+        self.listbox = Gtk.ListBox()
+        self.listbox.add_css_class("zde-app-list")
+        self.listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.listbox.connect("row-activated", self._on_row_activated)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_child(self.listbox)
+        card.append(scroll)
+
+        # بطاقة التثبيت الذكي
+        self.install_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.install_box.add_css_class("zde-install-row")
+        self.install_box.set_visible(False)
+        self.install_title = Gtk.Label(xalign=0.0)
+        self.install_title.add_css_class("zde-install-title")
+        self.install_sub = Gtk.Label(xalign=0.0)
+        self.install_sub.add_css_class("zde-install-sub")
+        self.install_sub.set_wrap(True)
+        self.install_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.install_box.append(self.install_title)
+        self.install_box.append(self.install_sub)
+        self.install_box.append(self.install_actions)
+        card.append(self.install_box)
+
+        # شريط الطاقة
+        power = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        power.add_css_class("zde-powerbar")
+        power.set_halign(Gtk.Align.CENTER)
+        for icon, label, cmd, danger in (
+            ("system-shutdown-symbolic", "إيقاف", "systemctl poweroff", True),
+            ("system-reboot-symbolic", "إعادة تشغيل", "systemctl reboot", False),
+            ("system-suspend-symbolic", "سكون", "systemctl suspend", False),
+            ("system-log-out-symbolic", "خروج", "__logout__", False),
+        ):
+            b = Gtk.Button()
+            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            img = Gtk.Image.new_from_icon_name(icon)
+            box.append(img)
+            box.append(Gtk.Label(label=label))
+            b.set_child(box)
+            b.add_css_class("zde-power-btn")
+            if danger:
+                b.add_css_class("zde-power-danger")
+            b.connect("clicked", lambda _b, c=cmd: self._power(c))
+            power.append(b)
+        card.append(power)
+
+        # إغلاق بـ Escape
+        key = Gtk.EventControllerKey()
+        key.connect("key-pressed", self._on_key)
+        self.add_controller(key)
+        self.connect("close-request", self._on_close_request)
+        # عند إخفاء القائمة أعد التركيز للنافذة النشطة في المركّب.
+        self.connect("hide", self._on_hide_refocus)
+
+        # طبقة فوقية مركزية مع أخذ لوحة المفاتيح (إن توفّر layer-shell)
+        if HAS_LAYER_SHELL:
+            try:
+                Gtk4LayerShell.init_for_window(self)
+                Gtk4LayerShell.set_layer(self, Gtk4LayerShell.Layer.OVERLAY)
+                # بلا حواف مثبتة => يتمركز تلقائياً.
+                Gtk4LayerShell.set_keyboard_mode(
+                    self, Gtk4LayerShell.KeyboardMode.ON_DEMAND
+                )
+                Gtk4LayerShell.set_namespace(self, "zde-launcher")
+            except (TypeError, ValueError):
+                pass
+
+    # ------------------------------ الفهرس الدائم --------------------------- #
+    def _scan(self) -> list[dict]:
+        seen_cmds: set[str] = set()
+        for directory in _desktop_dirs():
+            if not directory.is_dir():
+                continue
+            try:
+                files = sorted(directory.glob("*.desktop"))
+            except OSError:
+                continue
+            for path in files:
+                key = str(path)
+                try:
+                    mtime = path.stat().st_mtime
+                except OSError:
+                    continue
+                cached = self._index.get(key)
+                if cached and cached[0] == mtime:
+                    entry = cached[1]
+                else:
+                    entry = self._parse_desktop(path)
+                    if entry is None:
+                        continue
+                    self._index[key] = (mtime, entry)
+                if entry["cmd"] in seen_cmds:
+                    continue
+                seen_cmds.add(entry["cmd"])
+                self._entries.append(entry)
+        # احذف الملفات التي زالت.
+        valid = {str(p) for d in _desktop_dirs() if d.is_dir() for p in d.glob("*.desktop")}
+        for key in list(self._index):
+            if key not in valid:
+                self._index.pop(key, None)
+        self._entries.sort(key=lambda e: e["name"].casefold())
+        return self._entries
+
+    @staticmethod
+    def _parse_desktop(path: Path) -> dict | None:
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            parser.read(path, encoding="utf-8")
+        except (OSError, UnicodeDecodeError, configparser.Error):
+            return None
+        if not parser.has_section("Desktop Entry"):
+            return None
+        sec = parser["Desktop Entry"]
+        if sec.getboolean("NoDisplay", fallback=False) or sec.getboolean("Hidden", fallback=False):
+            return None
+        if sec.get("Type", "Application") != "Application":
+            return None
+        name = _localized(sec, "Name")
+        exec_line = sec.get("Exec")
+        if not name or not exec_line:
+            return None
+        cmd = _FIELD_CODES.sub("", exec_line).strip()
+        # أزل رموز الحقول المتبقية مثل %i/%c وافصل الأمر عن الحجج بشكل صالح لـ sh.
+        cmd = cmd.replace(" %i", "").replace(" %c", "").replace(" %k", "")
+        try:
+            cmd = " ".join(shlex.split(cmd))
+        except ValueError:
+            pass
+        cats = {c.strip() for c in sec.get("Categories", "").split(";") if c.strip()}
+        keywords = sec.get("Keywords", "")
+        return {
+            "name": name,
+            "comment": _localized(sec, "Comment") or sec.get("GenericName", ""),
+            "cmd": cmd,
+            "icon": sec.get("Icon", "application-x-executable"),
+            "categories": cats,
+            "keywords": keywords,
+        }
+
+    # ------------------------------ العرض ----------------------------------- #
+    def show_launcher(self) -> None:
+        if not self.get_visible():
+            self.present()
+        self._active_cat = "all"
+        self.search.set_text("")
+        self._update_cat_styles()
+        self._refresh()
+        self.search.grab_focus()
+
+    def _set_category(self, cid: str) -> None:
+        self._active_cat = cid
+        self._update_cat_styles()
+        self._refresh()
+
+    def _update_cat_styles(self) -> None:
+        for cid, btn in self._cat_buttons.items():
+            if cid == self._active_cat:
+                btn.add_css_class("zde-cat-active")
+            else:
+                btn.remove_css_class("zde-cat-active")
+
+    def _category_match(self, entry: dict) -> bool:
+        if self._active_cat == "all":
+            return True
+        for cid, _label, matches in CATEGORIES:
+            if cid == self._active_cat:
+                if not matches:
+                    return True
+                return bool(entry["categories"] & set(matches))
+        return True
+
+    def _refresh(self) -> None:
+        # أعد بناء الفهرس فقط عند الحاجة (أول فتح أو بعد تغيّر الملفات).
+        if not self._entries:
+            self._entries = []
+            self._scan()
+        query = self.search.get_text().strip().casefold()
+        self._last_query = query
+
+        while True:
+            row = self.listbox.get_first_child()
+            if row is None:
+                break
+            self.listbox.remove(row)
+
+        matches: list[dict] = []
+        for entry in self._entries:
+            if not self._category_match(entry):
+                continue
+            if query:
+                hay = " ".join([
+                    entry["name"], entry["comment"], entry["keywords"],
+                    " ".join(entry["categories"]),
+                ]).casefold()
+                if query not in hay:
+                    continue
+            matches.append(entry)
+
+        for entry in matches[:200]:
+            self.listbox.append(self._build_row(entry))
+
+        # بطاقة التثبيت الذكي: فقط عند وجود بحث بلا نتائج.
+        if query and not matches:
+            self._show_install(query)
+        else:
+            self.install_box.set_visible(False)
+
+    def _build_row(self, entry: dict) -> Gtk.ListBoxRow:
+        row = Gtk.ListBoxRow()
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        box.add_css_class("zde-app-row")
+
+        icon = Gtk.Image()
+        icon.add_css_class("zde-app-icon")
+        icon.set_pixel_size(38)
+        icon_name = entry["icon"]
+        if icon_name and ("/" in icon_name) and Path(icon_name).exists():
+            icon.set_from_file(icon_name)
+        else:
+            icon.set_from_icon_name(icon_name or "application-x-executable")
+        box.append(icon)
+
+        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        name = Gtk.Label(xalign=0.0)
+        name.add_css_class("zde-app-name")
+        name.set_label(entry["name"])
+        name.set_ellipsize(Pango.EllipsizeMode.END)
+        desc = Gtk.Label(xalign=0.0)
+        desc.add_css_class("zde-app-desc")
+        desc.set_label(entry["comment"] or entry["cmd"])
+        desc.set_ellipsize(Pango.EllipsizeMode.END)
+        texts.append(name)
+        texts.append(desc)
+        box.append(texts)
+        row.set_child(box)
+        row._zde_cmd = entry["cmd"]  # type: ignore[attr-defined]
+        return row
+
+    def _show_install(self, query: str) -> None:
+        managers = detect_package_managers()
+        if not managers:
+            self.install_title.set_label(f"لا يوجد تطبيق مثبت يطابق «{query}»")
+            self.install_sub.set_label("ولم يُعثر على مدير حزم مدعوم (dnf/pacman/apt/flatpak).")
+            # أزل أزرار سابقة.
+            while self.install_actions.get_first_child():
+                self.install_actions.remove(self.install_actions.get_first_child())
+            self.install_box.set_visible(True)
+            return
+
+        self.install_title.set_label(f"تثبيت «{query}» غير مثبت بعد")
+        primary = managers[0]
+        self.install_sub.set_label(
+            f"مدير الحزم المكتشف: {primary[1]}. سيُفتح طرفية foot للتثبيت بكلمة المرور."
+        )
+        while self.install_actions.get_first_child():
+            self.install_actions.remove(self.install_actions.get_first_child())
+
+        pkg = query.split()[0]
+        for mid, label, template in managers[:3]:
+            cmd = template.format(pkg=shlex.quote(pkg))
+            b = Gtk.Button(label=f"تثبيت عبر {label}")
+            if mid == primary[0]:
+                b.add_css_class("zde-install-btn")
+            else:
+                b.add_css_class("zde-ghost-btn")
+            b.connect("clicked", lambda _b, c=cmd: self._install(c))
+            self.install_actions.append(b)
+        self.install_box.set_visible(True)
+
+    def _install(self, command: str) -> None:
+        if self.on_exec:
+            self.on_exec(_run_in_foot(command))
+        self.hide()
+
+    def _power(self, action: str) -> None:
+        app = self.get_application()
+        if action == "__logout__":
+            ipc = getattr(app, "ipc", None)
+            if ipc is not None:
+                ipc.send_command("quit")
+        elif self.on_exec:
+            self.on_exec(action)
+        self.hide()
+
+    def _activate_first(self) -> None:
+        row = self.listbox.get_first_child()
+        if isinstance(row, Gtk.ListBoxRow):
+            self._on_row_activated(self.listbox, row)
+
+    def _on_row_activated(self, _listbox, row) -> None:
+        cmd = getattr(row, "_zde_cmd", None)
+        if cmd and self.on_exec:
+            self.on_exec(cmd)
+        self.hide()
+
+    def _on_key(self, _ctrl, keyval, _keycode, _state) -> bool:
+        if keyval == Gdk.KEY_Escape:
+            self.hide()
+            return True
+        return False
+
+    def _on_hide_refocus(self, _window) -> None:
+        app = self.get_application()
+        ipc = getattr(app, "ipc", None)
+        if ipc is not None:
+            ipc.send_command("refocus")
+
+    def _on_close_request(self, _window) -> bool:
+        self.hide()
+        return True

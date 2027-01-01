@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# نقطة دخول جلسة ZDE من مدير العرض (SDDM/GDM) على VT مستقل.
+#
+# ملاحظة مهمة: الجلسة المباشرة على KMS/DRM تتطلب خلفية DRM في المُركّب
+# (compositor/src/backend/drm.rs — خارطة الطريق). حتى اكتمالها، البناء
+# الافتراضي هو خلفية winit المتداخلة التي تحتاج سطح Wayland/X11 مضيفاً،
+# لذا فإن هذا الملف يُثبَّت كبنية جاهزة لكن الدخول من SDDM لن يكتمل قبل DRM.
+set -u
+
+export XDG_CURRENT_DESKTOP=ZDE
+export XDG_SESSION_TYPE=wayland
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+mkdir -p "$XDG_RUNTIME_DIR/zde"
+export ZDE_WAYLAND_NAME="${ZDE_WAYLAND_NAME:-wayland-0}"
+export ZDE_IPC_SOCKET="${ZDE_IPC_SOCKET:-$XDG_RUNTIME_DIR/zde/ipc.sock}"
+export GSK_RENDERER="${GSK_RENDERER:-gl}"
+
+# عند توفر بناء DRM مستقل يُفضَّل؛ وإلا نستخدم المُركّب الافتراضي.
+if [[ -n "${ZDE_COMPOSITOR:-}" ]]; then
+  COMP_BIN="$ZDE_COMPOSITOR"
+elif command -v zde-compositor-drm >/dev/null 2>&1; then
+  COMP_BIN="$(command -v zde-compositor-drm)"
+else
+  COMP_BIN="$(command -v zde-compositor)"
+fi
+
+# موقع حزمة الشل (نظامي أو مستخدم).
+for candidate in \
+  "/usr/local/share/zde/shell" \
+  "/usr/share/zde/shell" \
+  "$HOME/.local/share/zde/shell"; do
+  if [[ -d "$candidate/zde_shell" ]]; then
+    export PYTHONPATH="$candidate${PYTHONPATH:+:$PYTHONPATH}"
+    break
+  fi
+done
+
+"$COMP_BIN" &
+COMP=$!
+SHELL_PID=""
+cleanup() {
+  [[ -n "$SHELL_PID" ]] && kill -- "-$SHELL_PID" 2>/dev/null || true
+  kill "$COMP" 2>/dev/null || true
+  wait 2>/dev/null || true
+  rm -f "$ZDE_IPC_SOCKET"
+}
+trap cleanup EXIT INT TERM
+
+for _ in $(seq 1 150); do
+  [[ -S "$ZDE_IPC_SOCKET" ]] && break
+  kill -0 "$COMP" 2>/dev/null || { echo "zde-session: compositor exited early (DRM backend missing?)" >&2; exit 1; }
+  sleep 0.1
+done
+
+setsid python3 -m zde_shell --ipc "$ZDE_IPC_SOCKET" &
+SHELL_PID=$!
+wait "$COMP"

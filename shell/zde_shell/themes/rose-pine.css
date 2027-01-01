@@ -1,0 +1,17 @@
+/* Rosé Pine — https://rosepinetheme.com */
+@define-color base #191724;
+@define-color mantle #1f1d2e;
+@define-color surface rgba(31, 29, 46, 0.84);
+@define-color solid_surface #26233a;
+@define-color surface_alt #2a273f;
+@define-color overlay #6e6a86;
+@define-color text #e0def4;
+@define-color subtext #908caa;
+@define-color accent #c4a7e7;
+@define-color accent_strong #ebbcba;
+@define-color accent_fg #191724;
+@define-color border rgba(196, 167, 231, 0.22);
+@define-color success #9ccfd8;
+@define-color warning #f6c177;
+@define-color danger #eb6f92;
+@define-color shadow rgba(0, 0, 0, 0.55);

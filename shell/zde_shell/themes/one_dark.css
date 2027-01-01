@@ -1,0 +1,17 @@
+/* ZDE theme: one_dark — مولّد تلقائياً */
+
+@define-color base #282c34;
+@define-color mantle #21252b;
+@define-color surface rgba(40,44,52,0.85);
+@define-color solid_surface #2c313a;
+@define-color surface_alt #3e4451;
+@define-color overlay #4b5263;
+@define-color text #abb2bf;
+@define-color accent #61afef;
+@define-color accent_strong #56c8d8;
+@define-color accent_fg #21252b;
+@define-color border rgba(97,175,239,.22);
+@define-color success #98c379;
+@define-color warning #e5c07b;
+@define-color danger #e06c75;
+@define-color shadow rgba(0,0,0,.55);

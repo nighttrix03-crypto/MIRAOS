@@ -1,0 +1,17 @@
+/* ZDE theme: dracula — مولّد تلقائياً */
+
+@define-color base #282a36;
+@define-color mantle #21222c;
+@define-color surface rgba(40,42,54,0.84);
+@define-color solid_surface #343746;
+@define-color surface_alt #44475a;
+@define-color overlay #6272a4;
+@define-color text #f8f8f2;
+@define-color accent #bd93f9;
+@define-color accent_strong #ff79c6;
+@define-color accent_fg #282a36;
+@define-color border rgba(189,147,249,0.22);
+@define-color success #50fa7b;
+@define-color warning #f1fa8c;
+@define-color danger #ff5555;
+@define-color shadow rgba(0,0,0,.55);

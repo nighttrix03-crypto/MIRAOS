@@ -1,0 +1,24 @@
+[Unit]
+Description=zde Wayland compositor (nested edition)
+Documentation=file://@PREFIX@/share/doc/zde/README.md
+After=graphical-session.target
+PartOf=graphical-session.target
+
+# ملاحظة: هذه الوحدة تشغّل النسخة المتداخلة (winit) داخل جلستك الرسومية
+# الحالية (Plasma/GNOME). هي ترث WAYLAND_DISPLAY/DBUS من مدير خدمة المستخدم.
+# إن لم تصل الوحدة إلى سطح مضيف، شغّل مرة:
+#   systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_SESSION_TYPE
+# التشغيل المباشر على KMS/DRM (بدون سطح مضيف) يأتي مع وحدة DRM الخلفية.
+
+[Service]
+Type=simple
+Environment=XDG_RUNTIME_DIR=%t
+Environment=ZDE_WAYLAND_NAME=zde-wayland-0
+Environment=ZDE_IPC_SOCKET=%t/zde/ipc.sock
+Environment=GSK_RENDERER=gl
+ExecStart=@PREFIX@/bin/zde-compositor
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=graphical-session.target

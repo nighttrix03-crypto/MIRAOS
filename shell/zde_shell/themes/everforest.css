@@ -1,0 +1,17 @@
+/* ZDE theme: everforest — مولّد تلقائياً */
+
+@define-color base #2d353b;
+@define-color mantle #272f33;
+@define-color surface rgba(45,53,59,0.86);
+@define-color solid_surface #343f44;
+@define-color surface_alt #3d484d;
+@define-color overlay #505a60;
+@define-color text #d3c6aa;
+@define-color accent #a7c080;
+@define-color accent_strong #7fbbb3;
+@define-color accent_fg #272f33;
+@define-color border rgba(167,192,128,.22);
+@define-color success #a7c080;
+@define-color warning #dbbc7f;
+@define-color danger #e67e80;
+@define-color shadow rgba(0,0,0,.55);

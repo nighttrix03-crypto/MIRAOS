@@ -1,0 +1,17 @@
+/* ZDE theme: kanagawa — مولّد تلقائياً */
+
+@define-color base #1f1f28;
+@define-color mantle #16161d;
+@define-color surface rgba(31,31,40,0.86);
+@define-color solid_surface #2a2a37;
+@define-color surface_alt #363646;
+@define-color overlay #54546d;
+@define-color text #dcd7ba;
+@define-color accent #7e9cd8;
+@define-color accent_strong #7aa89f;
+@define-color accent_fg #16161d;
+@define-color border rgba(126,156,216,.22);
+@define-color success #98bb6c;
+@define-color warning #e0c077;
+@define-color danger #e46876;
+@define-color shadow rgba(0,0,0,.55);

@@ -1,0 +1,19 @@
+# Rust / Cargo
+target/
+compositor/target/
+*.rmeta
+
+# Python
+__pycache__/
+**/__pycache__/
+*.py[cod]
+
+# Runtime artifacts
+*.sock
+*.log
+
+# Editor / OS noise
+.DS_Store
+*.swp
+.idea/
+.vscode/

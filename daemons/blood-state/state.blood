@@ -1,0 +1,56 @@
+// state.blood — هيكل عظمي تعريفي لخدمة ZDE state (Blood).
+//
+// ⚠️ Blood لغة أنظمة حديثة في مرحلة pre-alpha ومترجمها غير مثبت على الجهاز
+// المستهدف حاليًا، لذا هذا الملف مخطط/هيكل وليس كودًا مُجمَّعًا. التنفيذ
+// العامل اليوم هو shell/zde_shell/preferences.py (نفس العقد في protocol.md).
+//
+// الهدف عند توفر الأداة:
+//   blood build --release
+//   تشغيل: blood-state  (يستمع على $XDG_RUNTIME_DIR/zde/state.sock)
+//
+// المتطلبات حسب دليل Blood: Fs (ملف الإعدادات), Net/Tasks (مقبس UDS وحلقة
+// أحداث), وكلها بتأثيرات مُصرَّح بها وبدون unsafe.
+
+package zde.state
+
+// الحالة المخزنة (تطابق JSON في protocol.md).
+struct Settings {
+    theme: String,       // catppuccin-mocha | tokyo-night | rose-pine | nord
+    gap: i32,            // 0..64
+    wallpaper: String,   // مسار فارغ = لون الثيم
+    terminal: String,
+    autostart: bool,
+}
+
+// رسائل UDS (JSON داخل إطار zde-ipc-v1).
+enum Request {
+    StateGet,
+    StateSet { key: String, value: Value },
+    ThemeList,
+}
+
+enum Event {
+    StateSnapshot { data: Settings },
+    StateChanged { key: String, value: Value },
+    Themes { items: [String] },
+}
+
+// الحلقة المقصودة (بنية منطقية، ليست صياغة Blood نهائية بعد):
+//
+// fn main() -> Result<(), Error> requires(Fs, Net, Tasks) {
+//     let path = config_dir()?.join("settings.json");
+//     let state = Settings::load_or_default(&path)?;
+//     let listener = UnixListener::bind(state_socket_path()?)?;
+//     for conn in listener.incoming() {
+//         Tasks::spawn(handle(conn?, state.clone(), path.clone()));
+//     }
+//     Ok(())
+// }
+//
+// fn handle(stream, state, path) {
+//     // اقرأ إطار 8 بايت + JSON؛ عند state_set:
+//     //   1) تحقق من القيم (theme ضمن القائمة، gap بين 0 و64)
+//     //   2) حدّث state
+//     //   3) اكتب settings.json.tmp ثم rename الذري
+//     //   4) بث StateChanged لكل العملاء
+// }

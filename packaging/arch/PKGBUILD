@@ -1,0 +1,91 @@
+# Maintainer: MiraOS Packaging <packaging@miraos.org>
+# ZDE / MiraOS 2.0 desktop shell — Arch Linux PKGBUILD.
+#
+# Builds the Smithay Wayland compositor (Rust, EGL/GLES3), the GTK4 Python
+# shell, the core apps and Mira AI, and installs them into official system
+# paths (/usr/bin, /usr/share/zde, /usr/share/wayland-sessions/miraos.desktop).
+#
+# Usage from the repository root:
+#   makepkg -si -p packaging/arch/PKGBUILD
+#
+# The package builds from the repository tree next to packaging/arch/.
+# Once published on GitHub you may switch `source` below to the tarball URL
+# and adjust the repo-root detection accordingly.
+
+pkgname=miraos-shell
+pkgver=2.0.0
+pkgrel=1
+pkgdesc="MiraOS 2.0 desktop: ZDE Wayland compositor (Smithay, EGL/GLES3), GTK4 shell, core apps and Mira AI assistant"
+arch=('x86_64')
+url='https://github.com/miraos/zde'
+license=('MIT')
+
+depends=(
+  'gtk4'
+  'gtk4-layer-shell'
+  'python'
+  'foot'
+  'pipewire'
+  'wireplumber'
+  'power-profiles-daemon'
+  'networkmanager'
+  'bluez'
+  'pam'               # provides /usr/sbin/unix_chkpwd (zde-lock password check)
+)
+makedepends=('cargo')
+optdepends=(
+  'wlr-randr: output probing in Settings > Display'
+  'pciutils: hardware detection in Driver Manager'
+  'git: version checks and updates'
+)
+checkdepends=('python')
+
+source=()
+noextract=()
+
+# Repository root = two levels up from packaging/arch/.
+_repo_root() { (cd "$startdir/../.." && pwd); }
+
+check() {
+  local repo; repo="$(_repo_root)"
+  python3 -m compileall -q "$repo/shell/zde_shell" "$repo/apps/zde_apps"
+}
+
+build() {
+  local repo; repo="$(_repo_root)"
+  # Zero-freeze build flags (small, fast, no incremental bloat).
+  export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
+  export CARGO_PROFILE_DEV_DEBUG=0
+  export CARGO_INCREMENTAL=0
+  cargo build --release --manifest-path "$repo/compositor/Cargo.toml"
+}
+
+package() {
+  local repo; repo="$(_repo_root)"
+
+  # 1) Compositor binary, shell package, nested launcher, systemd user units
+  #    and docs — via the PREFIX-aware project installer into /usr.
+  PREFIX="$pkgdir/usr" bash "$repo/scripts/install.sh"
+
+  # 2) Core apps, Mira AI, icons and .desktop entries.
+  PREFIX="$pkgdir/usr" bash "$repo/scripts/install-core-apps.sh"
+
+  # 3) Session entry point for display managers (SDDM/GDM).
+  install -Dm755 "$repo/session/zde-session" "$pkgdir/usr/bin/zde-session"
+
+  # 4) MiraOS Wayland session (Arch multi-seat session directory).
+  install -Dm644 "$repo/session/wayland-sessions/zde.desktop" \
+    "$pkgdir/usr/share/wayland-sessions/miraos.desktop"
+  sed -i \
+    -e 's/^Name=ZDE$/Name=MiraOS/' \
+    -e 's/^Name\[ar\]=.*$/Name[ar]=ميرا أو إس/' \
+    -e 's/^Comment=.*$/Comment=MiraOS 2.0 — Zero-Freeze Wayland Desktop (ZDE + GTK4)/' \
+    -e 's/^DesktopNames=ZDE$/DesktopNames=MiraOS/' \
+    "$pkgdir/usr/share/wayland-sessions/miraos.desktop"
+
+  # 5) License text (install.sh already copies README/LICENSE to /usr/share/doc/zde).
+  install -Dm644 "$repo/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE" 2>/dev/null || true
+}
+
+# NOTE: the compositor currently ships a nested (winit) backend; the direct
+# DRM/KMS backend is on the MiraOS 2.0 roadmap (see README).

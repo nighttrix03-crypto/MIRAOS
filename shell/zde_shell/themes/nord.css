@@ -1,0 +1,17 @@
+/* Nord — https://www.nordtheme.com (ألوان هادئة مستوحاة من القطب الشمالي) */
+@define-color base #2e3440;
+@define-color mantle #272c36;
+@define-color surface rgba(46, 52, 64, 0.86);
+@define-color solid_surface #3b4252;
+@define-color surface_alt #434c5e;
+@define-color overlay #4c566a;
+@define-color text #eceff4;
+@define-color subtext #d8dee9;
+@define-color accent #88c0d0;
+@define-color accent_strong #8fbcbb;
+@define-color accent_fg #242933;
+@define-color border rgba(216, 222, 233, 0.18);
+@define-color success #a3be8c;
+@define-color warning #ebcb8b;
+@define-color danger #bf616a;
+@define-color shadow rgba(0, 0, 0, 0.5);

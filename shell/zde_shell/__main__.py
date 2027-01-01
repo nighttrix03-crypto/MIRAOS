@@ -1,0 +1,269 @@
+"""نقطة الدخول لعملية Shell الموحّدة (Panel + Start Menu + Settings + Background)."""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import os
+import sys
+import time
+from pathlib import Path
+
+
+def _bootstrap_layer_shell_preload() -> None:
+    """تحميل gtk4-layer-shell عبر LD_PRELOAD قبل libwayland-client.
+
+    عند استيراد المكتبة عبر GObject-Introspection داخل بايثون، تعترض
+    gtk4-layer-shell رموز wayland-client؛ لذا يجب تحميلها أولاً. نعيد تنفيذ
+    العملية مرة واحدة مع LD_PRELOAD صحيح. وإن تعذّر العثور عليها نعلّم اللوحة
+    لتعمل في وضع التراجع xdg عبر ZDE_NO_LAYER_SHELL.
+    """
+    # عتاد Haswell: GLES3 فقط وVulkan ناقص/بطيء؛ أجبر عارض GTK على GL.
+    os.environ.setdefault("GSK_RENDERER", "gl")
+    if os.environ.get("ZDE_NO_LAYER_SHELL") == "1":
+        return
+    if "gtk4-layer-shell" in os.environ.get("LD_PRELOAD", ""):
+        return
+
+    lib = None
+    try:
+        import ctypes.util
+
+        lib = ctypes.util.find_library("gtk4-layer-shell")
+    except Exception:
+        lib = None
+    if not lib:
+        hits = sorted(
+            glob.glob("/usr/lib*/libgtk4-layer-shell.so*")
+            + glob.glob("/usr/local/lib*/libgtk4-layer-shell.so*")
+        )
+        lib = hits[0] if hits else None
+
+    if not lib:
+        os.environ["ZDE_NO_LAYER_SHELL"] = "1"
+        return
+
+    existing = os.environ.get("LD_PRELOAD", "")
+    os.environ["LD_PRELOAD"] = lib + (":" + existing if existing else "")
+    try:
+        with open("/proc/self/cmdline", "rb") as handle:
+            argv = [p.decode(errors="replace") for p in handle.read().split(b"\0") if p]
+        if argv:
+            os.execvpe(argv[0], argv, os.environ)
+    except OSError:
+        os.environ["ZDE_NO_LAYER_SHELL"] = "1"
+
+
+_bootstrap_layer_shell_preload()
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gio", "2.0")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gdk, Gio, Gtk  # noqa: E402
+
+from . import preferences, theme as theme_mod  # noqa: E402
+from .ipc import IpcClient  # noqa: E402
+from .protocol import bootstrap_ready  # noqa: E402
+from .widgets import Launcher, Panel  # noqa: E402
+from .settings_app import SettingsWindow  # noqa: E402
+from .background import BackgroundWindow  # noqa: E402
+
+
+def default_ipc_path() -> Path:
+    if env := os.environ.get("ZDE_IPC_SOCKET"):
+        return Path(env)
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    return Path(runtime) / "zde" / "ipc.sock"
+
+
+class ZdeApp(Gtk.Application):
+    def __init__(self, ipc_path: Path):
+        super().__init__(
+            application_id="org.zde.Shell",
+            flags=Gio.ApplicationFlags.FLAGS_NONE,
+        )
+        self.ipc_path = ipc_path
+        self.ipc: IpcClient | None = None
+        self.panel: Panel | None = None
+        self.launcher: Launcher | None = None
+        self.settings_window: SettingsWindow | None = None
+        self.background_window: BackgroundWindow | None = None
+        self.css_provider: Gtk.CssProvider | None = None
+        self.prefs = preferences.load()
+        self._gap_synced = False
+
+    # ------------------------------ الدورة ---------------------------------- #
+    def do_startup(self) -> None:
+        Gtk.Application.do_startup(self)
+        self.css_provider = Gtk.CssProvider()
+        try:
+            theme_mod.apply_to_provider(self.css_provider, self.prefs.get("theme"))
+        except (OSError, ValueError) as exc:
+            print(f"[zde] theme load failed: {exc}", flush=True)
+        display = Gdk.Display.get_default()
+        if display is not None and self.css_provider is not None:
+            Gtk.StyleContext.add_provider_for_display(
+                display, self.css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
+
+    def do_activate(self) -> None:
+        if self.panel is not None:
+            return
+        self.ipc = IpcClient(self.ipc_path, self.on_event, self.on_connection)
+        self.launcher = Launcher(self, on_exec=self.exec_app)
+        self.panel = Panel(
+            self,
+            on_open_launcher=self.toggle_launcher,
+            on_close_window=lambda: self.ipc and self.ipc.send_command("close"),
+            on_workspace=lambda idx: self.ipc and self.ipc.send_command("workspace", idx),
+            on_toggle_layout=self.toggle_layout,
+            on_screenshot=self.screenshot,
+            on_open_ai=self.open_mira_ai,
+            max_workspaces=5,
+        )
+        # المركّب يبدأ في وضع tiling؛ اضبط زر الشريط على ذلك.
+        self.panel.set_layout_mode("tiling")
+        self.panel.present()
+        # تطبيق الخلفية المحفوظة إن وُجدت.
+        if self.prefs.get("wallpaper"):
+            self.apply_wallpaper(self.prefs["wallpaper"])
+
+    # ------------------------------ الثيم ----------------------------------- #
+    def apply_theme(self, theme_id: str) -> None:
+        self.prefs["theme"] = theme_id
+        if self.css_provider is not None:
+            theme_mod.apply_to_provider(self.css_provider, theme_id)
+
+    def apply_wallpaper(self, path: str) -> None:
+        if self.background_window is not None:
+            self.background_window.destroy()
+            self.background_window = None
+        if path:
+            try:
+                win = BackgroundWindow(self, path)
+                win.present()
+                self.background_window = win
+            except Exception as exc:  # لا نكسر الشل بسبب الخلفية
+                print(f"[zde] wallpaper failed: {exc}", flush=True)
+
+    def open_settings(self, page: str = "appearance") -> None:
+        if self.settings_window is not None:
+            self.settings_window.present()
+            # إن كانت النافذة قائمة، انتقل للصفحة المطلوبة.
+            try:
+                self.settings_window.show(page)
+            except Exception:
+                pass
+            return
+        win = SettingsWindow(self, self.prefs, page)
+        win.connect("close-request", self._on_settings_closed)
+        self.settings_window = win
+        win.present()
+
+    def _on_settings_closed(self, win) -> bool:
+        self.settings_window = None
+        return False
+
+    # ------------------------------ الأحداث --------------------------------- #
+    def on_connection(self, ok: bool) -> None:
+        if self.panel is not None:
+            self.panel.title_label.set_label("zde" if ok else "zde (غير متصل)")
+
+    def on_event(self, event: dict) -> None:
+        name = event.get("event")
+        if name == "ready":
+            if self.panel is not None:
+                count = int(event.get("workspaces", 5))
+                self.panel.set_workspaces(count)
+                self.panel.update(active_ws=int(event.get("active", 0)))
+            # اطلب قائمة النوافذ لبناء شريط المهام.
+            if self.ipc is not None:
+                self.ipc.send_command("list_windows")
+        elif name == "windows":
+            if self.panel is not None:
+                self.panel.update_windows(event.get("items", []))
+            # زامن الفجوة المحفوظة مع المركّب مرة واحدة بعد الجاهزية.
+            if not self._gap_synced and self.ipc is not None:
+                self._gap_synced = True
+                self.ipc.send_command("set_gap", int(self.prefs.get("gap", 6)))
+                # ادفع سياسة الخمول المحفوظة (إطفاء الشاشة/السكون التلقائي).
+                self.ipc.send_command("set_idle_policy", {
+                    "blank": int(self.prefs.get("screen_blank_timeout", 300)),
+                    "suspend": int(self.prefs.get("auto_suspend_timeout", 900)),
+                })
+        elif name == "focus":
+            if self.panel is not None:
+                self.panel.update(title=event.get("title"), app_id=event.get("app_id"))
+        elif name == "workspace":
+            if self.panel is not None:
+                self.panel.update(active_ws=int(event.get("active", 0)))
+        elif name == "layout":
+            mode = str(event.get("mode", "tiling"))
+            if self.panel is not None:
+                self.panel.set_layout_mode(mode)
+        elif name == "media":
+            if self.panel is not None:
+                self.panel.handle_media(str(event.get("action", "")))
+        elif name == "toggle_launcher":
+            self.toggle_launcher()
+        elif name == "screenshot":
+            path = event.get("path")
+            if path:
+                print(f"[zde] screenshot saved: {path}", flush=True)
+
+    # ------------------------------ الأوامر --------------------------------- #
+    def toggle_layout(self) -> None:
+        if self.ipc is not None:
+            self.ipc.send_command("toggle_layout")
+
+    def screenshot(self) -> None:
+        if self.ipc is not None:
+            self.ipc.send_command("screenshot")
+
+    def toggle_launcher(self) -> None:
+        if self.launcher is None:
+            return
+        if self.launcher.get_visible():
+            self.launcher.hide()
+        else:
+            self.launcher.show_launcher()
+
+    def exec_app(self, cmd: str) -> None:
+        if self.ipc is not None:
+            self.ipc.send_command("exec", cmd)
+
+    def open_mira_ai(self) -> None:
+        """يفتح مساعد Mira AI عبر IPC حتى يحل المركّب متغيرات الجلسة."""
+        if self.ipc is not None:
+            self.ipc.send_command("exec", os.path.expanduser("~/.local/bin/mira-ai"))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="zde unified shell")
+    parser.add_argument("--ipc", type=Path, default=None, help="مسار مقبس IPC")
+    args = parser.parse_args()
+
+    ipc_path = args.ipc or default_ipc_path()
+
+    # اكتشاف اسم مقبس Wayland قبل Gtk.init() مع إعادة محاولة على القرص البطيء.
+    ready: dict = {}
+    for _attempt in range(40):
+        ready = bootstrap_ready(ipc_path, timeout=1.0)
+        if ready.get("wayland_socket"):
+            break
+        time.sleep(0.5)
+    wayland_socket = ready.get("wayland_socket")
+    if wayland_socket:
+        os.environ["WAYLAND_DISPLAY"] = str(wayland_socket)
+        os.environ["GDK_BACKEND"] = "wayland"
+    else:
+        print("[zde] تحذير: تعذّر اكتشاف مقبس Wayland عبر IPC", flush=True)
+
+    app = ZdeApp(ipc_path)
+    return app.run([])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

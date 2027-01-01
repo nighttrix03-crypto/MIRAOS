@@ -1,0 +1,17 @@
+/* ZDE theme: cyberpunk — مولّد تلقائياً */
+
+@define-color base #0d0221;
+@define-color mantle #150734;
+@define-color surface rgba(13,2,33,0.86);
+@define-color solid_surface #1a0b3d;
+@define-color surface_alt #2b1166;
+@define-color overlay #4b1d9e;
+@define-color text #f0e6ff;
+@define-color accent #00f0ff;
+@define-color accent_strong #ff2bd6;
+@define-color accent_fg #0d0221;
+@define-color border rgba(0,240,255,.28);
+@define-color success #39ff14;
+@define-color warning #ffe600;
+@define-color danger #ff2a6d;
+@define-color shadow rgba(0,0,0,.6);

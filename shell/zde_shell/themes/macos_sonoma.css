@@ -1,0 +1,17 @@
+/* ZDE theme: macos_sonoma — مولّد تلقائياً */
+
+@define-color base #1c1c1e;
+@define-color mantle #141416;
+@define-color surface rgba(28,28,30,0.72);
+@define-color solid_surface #2c2c2e;
+@define-color surface_alt #3a3a3c;
+@define-color overlay #48484a;
+@define-color text #f5f5f7;
+@define-color accent #0a84ff;
+@define-color accent_strong #5e5ce6;
+@define-color accent_fg #ffffff;
+@define-color border rgba(10,132,255,.24);
+@define-color success #30d158;
+@define-color warning #ffd60a;
+@define-color danger #ff453a;
+@define-color shadow rgba(0,0,0,.45);

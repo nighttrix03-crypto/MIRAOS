@@ -1,0 +1,28 @@
+[package]
+name = "zde-compositor"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Zero-Freeze Wayland compositor based on Smithay"
+
+[dependencies]
+smithay = { version = "0.7.1", default-features = false, features = [
+    "backend_winit",
+    "wayland_frontend",
+    "desktop",
+] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+serde_json = "1"
+
+# مُحسّنة لعتاد 6GB RAM + HDD 5900 RPM:
+# لا رموز تصحيح، وحدات توليد قليلة، وربط خفيف.
+[profile.release]
+opt-level = 2
+lto = "thin"
+codegen-units = 4
+debug = 0
+strip = true
+
+[profile.dev]
+debug = 0

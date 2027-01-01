@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Mira AI — أيقونة M3 متعددة الطبقات: تدرّج + حدود + فقاعة محادثة وبريق -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="miraBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#89b4fa"/>
+      <stop offset="0.55" stop-color="#a6adc8"/>
+      <stop offset="1" stop-color="#cba6f7"/>
+    </linearGradient>
+    <linearGradient id="miraSpark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#89b4fa"/>
+      <stop offset="1" stop-color="#cba6f7"/>
+    </linearGradient>
+  </defs>
+
+  <!-- الطبقة 1: خلفية مربعة دائرية الزوايا -->
+  <rect x="8" y="8" width="112" height="112" rx="30" fill="url(#miraBg)"/>
+  <!-- الطبقة 2: حلقة حدود شبه شفافة -->
+  <rect x="9.5" y="9.5" width="109" height="109" rx="28.5" fill="none"
+        stroke="#ffffff" stroke-opacity="0.28" stroke-width="2"/>
+  <!-- لمعة علوية ناعمة -->
+  <path d="M20 22 q24 -12 52 -6 q-30 2 -52 14 z" fill="#ffffff" fill-opacity="0.18"/>
+
+  <!-- الطبقة 3: فقاعة محادثة بيضاء -->
+  <path d="M34 42 h60 a12 12 0 0 1 12 12 v24 a12 12 0 0 1 -12 12 h-36
+           l-17 15 v-15 h-7 a12 12 0 0 1 -12 -12 v-24 a12 12 0 0 1 12 -12 z"
+        fill="#ffffff" fill-opacity="0.96"/>
+
+  <!-- الطبقة 4: بريق رباعي الرؤوس (رمز الذكاء) داخل الفقاعة -->
+  <path d="M66 50 l5 11 11 5 -11 5 -5 11 -5 -11 -11 -5 11 -5 z"
+        fill="url(#miraSpark)"/>
+  <!-- نجمة صغيرة مرافقة -->
+  <path d="M88 54 l2.4 5.1 5.1 2.4 -5.1 2.4 -2.4 5.1 -2.4 -5.1 -5.1 -2.4 5.1 -2.4 z"
+        fill="#89b4fa" fill-opacity="0.85"/>
+</svg>
