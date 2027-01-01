@@ -112,24 +112,31 @@ def play_system_sound(name: str) -> None:
 
 _EXTRA_CSS = b"""
 .zde-app { background-color: @base; color: @text; }
-.zde-app .card { background:@solid_surface; border:1px solid @border; border-radius:16px; padding:14px; }
+.zde-app .card { background:@solid_surface; border:1px solid @border; border-radius:16px; padding:14px; box-shadow:0 6px 18px alpha(@shadow,.30); transition:border-color 160ms ease, box-shadow 200ms ease; }
+.zde-app .card:hover { border-color:alpha(@accent,.35); box-shadow:0 8px 24px alpha(@shadow,.42); }
 .zde-app .h1 { font-size:20px; font-weight:900; color:@text; }
 .zde-app .muted { color:@subtext; font-size:12px; }
 .zde-app .big { font-size:30px; font-weight:900; color:@accent; font-variant-numeric:tabular-nums; }
-.zde-app button { border-radius:11px; }
+.zde-app button { border-radius:11px; transition:background-color 150ms ease, box-shadow 160ms ease, border-color 150ms ease; }
+.zde-app button:focus-visible { outline:none; box-shadow:0 0 0 2px alpha(@accent,.55); }
 .zde-app .primary { background:linear-gradient(135deg,@accent,@accent_strong); color:@accent_fg; font-weight:800; padding:8px 16px; }
+.zde-app .primary:hover { filter:brightness(1.07); }
 .zde-app .ghost { background:@surface_alt; color:@text; padding:7px 14px; font-weight:700; }
+.zde-app .ghost:hover { background:@overlay; }
 .zde-app .danger { background:@danger; color:@base; font-weight:800; padding:8px 16px; }
-.zde-app entry, .zde-app .entry { background:alpha(@base,.55); border:1px solid @border; border-radius:10px; padding:7px 10px; color:@text; }
+.zde-app .danger:hover { filter:brightness(1.06); }
+.zde-app entry, .zde-app .entry { background:alpha(@base,.55); border:1px solid @border; border-radius:10px; padding:7px 10px; color:@text; transition:border-color 160ms ease, box-shadow 160ms ease; }
+.zde-app entry:focus, .zde-app .entry:focus { border-color:@accent; box-shadow:0 0 0 3px alpha(@accent,.18); }
 .zde-app list, .zde-app list row { background:transparent; color:@text; }
-.zde-app list row { border-radius:10px; margin:1px 2px; }
+.zde-app list row { border-radius:10px; margin:1px 2px; transition:background-color 140ms ease; }
 .zde-app list row:hover, .zde-app list row:selected { background:@surface_alt; }
 .zde-app textview, .zde-app text { background:@mantle; color:@text; }
 .zde-app .mono { font-family: monospace; }
 .zde-app .chip { background:alpha(@accent,.16); color:@accent; border-radius:999px; padding:2px 10px; font-weight:800; font-size:11px; }
 .zde-app .ok { color:@success; font-weight:800; } .zde-app .warn { color:@warning; font-weight:800; } .zde-app .bad { color:@danger; font-weight:800; }
 .zde-app grid { border-radius:14px; }
-.zde-app .calc-key { font-size:18px; font-weight:800; min-height:46px; border-radius:14px; background:@surface_alt; color:@text; }
+.zde-app .calc-key { font-size:18px; font-weight:800; min-height:46px; border-radius:14px; background:@surface_alt; color:@text; transition:background-color 130ms ease; }
+.zde-app .calc-key:hover { background:@overlay; }
 .zde-app .calc-op { background:alpha(@accent,.2); color:@accent; }
 .zde-app .calc-eq { background:linear-gradient(135deg,@accent,@accent_strong); color:@accent_fg; }
 .zde-app .calc-screen { background:@mantle; border:1px solid @border; border-radius:16px; padding:14px; font-size:30px; font-weight:800; font-variant-numeric:tabular-nums; }

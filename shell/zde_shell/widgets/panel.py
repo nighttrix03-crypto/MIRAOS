@@ -795,7 +795,7 @@ class Panel(Gtk.ApplicationWindow):
 
             box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             img = Gtk.Image.new_from_icon_name(self._icon_for(app_id))
-            img.set_pixel_size(16)
+            img.set_pixel_size(18)
             label = Gtk.Label(label=title)
             label.set_max_width_chars(18)
             label.set_ellipsize(Pango.EllipsizeMode.END)

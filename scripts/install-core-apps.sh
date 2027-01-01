@@ -28,6 +28,9 @@ cp -f "$ROOT"/assets/icons/zde-*.svg "$ICON_DST/"
 for icon in miraos-logo mira-store mira-welcome mira-ai; do
   [[ -f "$ROOT/assets/icons/$icon.svg" ]] && cp -f "$ROOT/assets/icons/$icon.svg" "$ICON_DST/"
 done
+# Never override the host distribution's own start-here icon; MiraOS keeps
+# its brand in miraos-logo.svg only, so the system menu icon stays native.
+rm -f "$ICON_DST/start-here.svg" 2>/dev/null || true
 # Remove the retired ZDE Software store (replaced by Mira Store).
 rm -f "$BIN_DST/zde-software" "$DESKTOP_DST/zde-software.desktop" \
       "$ICON_DST/zde-software.svg" "$ICON_DST/zde-software.png" 2>/dev/null || true

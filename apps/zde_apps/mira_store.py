@@ -484,6 +484,24 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
     def tr(key: str) -> str:
         return i18n.tr(key)
 
+    # Optional metadata merged into catalog entries (version + approximate
+    # package size in MB) so cards and the details pane stay informative.
+    ENRICH: dict[str, tuple[str, int]] = {
+        "brave": ("1.74.x", 95), "abdm": ("1.8.x", 40), "firefox": ("133.x", 75),
+        "vscode": ("1.96.x", 110), "vlc": ("3.0.x", 60), "gimp": ("3.0.x", 130),
+        "inkscape": ("1.4.x", 90), "libreoffice": ("24.8.x", 320),
+        "steam": ("latest", 45), "lutris": ("0.5.x", 25), "obs": ("30.x", 55),
+        "discord": ("stable", 120), "spotify": ("latest", 85), "telegram": ("5.x", 30),
+        "files": ("latest", 15), "mpv": ("0.38", 20), "kdenlive": ("24.x", 150),
+        "blender": ("4.3.x", 280), "gparted": ("1.6", 12), "synaptic": ("0.97", 8),
+        "whatsapp": ("2.2487", 65),
+    }
+    for app in CATALOG:
+        extra = ENRICH.get(app["id"])
+        if extra:
+            app.setdefault("version", extra[0])
+            app.setdefault("size_mb", extra[1])
+
     root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
     root.set_margin_top(14); root.set_margin_bottom(14)
     root.set_margin_start(16); root.set_margin_end(16)
@@ -508,6 +526,33 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
     search = Gtk.SearchEntry()
     search.set_placeholder_text(tr("Search for an app or setting…  (e.g. firefox, vlc)"))
     root.append(search)
+
+    # Source filter chips: Auto Best or one specific package source.
+    SOURCES = [("auto", "Auto Best"), ("native", "Native Repo"),
+               ("aur", "AUR/Copr"), ("flatpak", "Flatpak"),
+               ("snap", "Snap"), ("appimage", "AppImage")]
+    src_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+    src_bar.add_css_class("zde-cats")
+    src_bar.set_hexpand(True)
+    src_buttons: dict[str, Gtk.Button] = {}
+    current_source = {"name": "auto"}
+
+    def set_source(name: str) -> None:
+        current_source["name"] = name
+        for sid, b in src_buttons.items():
+            b.remove_css_class("zde-cat-active")
+            if sid == name:
+                b.add_css_class("zde-cat-active")
+        refresh()
+
+    for sid, label in SOURCES:
+        b = Gtk.Button(label=tr(label))
+        b.add_css_class("zde-cat")
+        b.connect("clicked", lambda _b, s=sid: set_source(s))
+        src_buttons[sid] = b
+        src_bar.append(b)
+    src_buttons["auto"].add_css_class("zde-cat-active")
+    root.append(src_bar)
 
     cat_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     cat_bar.set_hexpand(True)
@@ -535,8 +580,9 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
     out_scroll.set_min_content_height(110)
     out_scroll.set_max_content_height(160)
     out_scroll.set_child(output_view)
-    out_revealer = Gtk.Revealer()
-    out_revealer.set_reveal_child(False)
+    # Collapsible live progress log (Expander replaces a plain revealer).
+    out_revealer = Gtk.Expander(label="Install log")
+    out_revealer.set_expanded(False)
     out_revealer.set_child(out_scroll)
     root.append(out_revealer)
     out_buffer = output_view.get_buffer()
@@ -622,16 +668,33 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
         chip = Gtk.Label(label=f"source: {plan[0] if plan else 'appimage'}")
         chip.add_css_class("chip"); chip.set_halign(Gtk.Align.CENTER)
         det_box.append(chip)
+        # Live metadata row: version, approximate size and install status.
+        info_bits = []
+        if app.get("version"):
+            info_bits.append(f"v{app['version']}")
+        if app.get("size_mb"):
+            info_bits.append(f"~{app['size_mb']} MB")
+        installed = is_installed(app, system, state)
+        info_bits.append(tr("Installed") if installed else tr("Not installed"))
+        info = Gtk.Label(label=" · ".join(info_bits))
+        info.add_css_class("muted"); info.set_halign(Gtk.Align.CENTER)
+        info.set_wrap(True)
+        det_box.append(info)
         cats = Gtk.Label(label=app.get("cat", ""))
         cats.add_css_class("muted"); cats.set_halign(Gtk.Align.CENTER)
         det_box.append(cats)
-        if is_installed(app, system, state):
-            b = Gtk.Button(label=tr("Remove")); b.add_css_class("ghost")
-            b.connect("clicked", lambda _b, a=app: run_remove(a))
+        if installed:
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            upd = Gtk.Button(label=tr("Update")); upd.add_css_class("ghost")
+            upd.connect("clicked", lambda _b, a=app: run_install(a))
+            rm = Gtk.Button(label=tr("Remove")); rm.add_css_class("ghost")
+            rm.connect("clicked", lambda _b, a=app: run_remove(a))
+            row.append(upd); row.append(rm)
+            det_box.append(row)
         else:
             b = Gtk.Button(label=tr("Install")); b.add_css_class("primary")
             b.connect("clicked", lambda _b, a=app: run_install(a))
-        det_box.append(b)
+            det_box.append(b)
 
     def on_row_selected(_lb, row) -> None:
         app = getattr(row, "_zde_app", None)
@@ -668,7 +731,7 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
         status.set_text(f"{app['name']}: installing via {backend}…")
         append_output(f"$ mira-store install {app['id']}  [{backend}:{spec}]")
         set_busy(True, f"Installing {app['name']} via {backend}…")
-        out_revealer.set_reveal_child(True)
+        out_revealer.set_expanded(True)
 
         def worker():
             ok, msg = False, ""
@@ -757,8 +820,20 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
 
         plan = plan_install(app, system)
         source_name = plan[0] if plan else "appimage"
+        pkgs = app.get("pkgs", {})
+        all_sources = [s for s in ("pacman", "dnf", "apt", "aur", "flatpak", "snap")
+                       if pkgs.get(s)]
+        if app.get("special") == "abdm":
+            all_sources.append("appimage")
+        bits = [f"best: {source_name}"]
+        if app.get("version"):
+            bits.append(f"v{app['version']}")
+        if app.get("size_mb"):
+            bits.append(f"~{app['size_mb']} MB")
+        if all_sources:
+            bits.append("sources: " + ", ".join(all_sources))
         meta = Gtk.Label(xalign=0)
-        meta.set_markup(f"<span size='small' alpha='65%'>source: {source_name}</span>")
+        meta.set_markup(f"<span size='small' alpha='65%'>{GLib.markup_escape_text(' · '.join(bits))}</span>")
         texts.append(meta)
         box.append(texts)
 
@@ -809,10 +884,25 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
         clear_list()
         q = query["text"].casefold()
         cat = current_cat["name"]
+        src = current_source["name"]
         for app in CATALOG:
             if cat != "Discover" and app["cat"] != cat:
                 continue
             if app.get("only_vm") and not system["is_vm"] and cat == "Discover":
+                continue
+            # Source filter chips (Auto Best keeps every app visible).
+            pkgs = app.get("pkgs", {})
+            native = bool(pkgs.get("pacman") or pkgs.get("dnf") or pkgs.get("apt"))
+            if src == "native" and not native:
+                continue
+            if src == "aur" and not pkgs.get("aur"):
+                continue
+            if src == "flatpak" and not pkgs.get("flatpak"):
+                continue
+            if src == "snap" and not pkgs.get("snap"):
+                continue
+            if src == "appimage" and app.get("special") != "abdm" and (
+                    native or pkgs.get("flatpak") or pkgs.get("snap")):
                 continue
             if q and q not in (app["name"] + " " + app["desc"] + " " + app["id"]).casefold():
                 continue
