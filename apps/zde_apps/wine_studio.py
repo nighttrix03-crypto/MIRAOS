@@ -27,7 +27,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
-from .common import run_foot  # noqa: E402
+from .common import get_i18n, run_foot  # noqa: E402
 
 BOTTLES_ROOT = Path.home() / ".local/share/miraos/wine-bottles"
 BIN_DIR = Path.home() / ".local/bin"
@@ -209,11 +209,12 @@ def build_wine_studio(win: Gtk.ApplicationWindow, _app) -> None:
     win.set_child(root)
 
     head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-    title = Gtk.Label(label="Mira Wine Studio")
+    title = Gtk.Label(label=get_i18n().tr("Mira Wine Studio"))
     title.add_css_class("h1"); title.set_xalign(0); title.set_hexpand(True)
     head.append(title)
     root.append(head)
-    sub = Gtk.Label(label="Smart PE scan · isolated bottles · minimal dependencies · Android layer")
+    sub = Gtk.Label(label=get_i18n().tr(
+        "Smart PE scan · isolated bottles · minimal dependencies · Android layer"))
     sub.add_css_class("muted"); sub.set_xalign(0)
     root.append(sub)
 

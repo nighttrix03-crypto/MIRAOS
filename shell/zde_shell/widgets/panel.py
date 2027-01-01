@@ -285,7 +285,13 @@ class Panel(Gtk.ApplicationWindow):
         left_cluster = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         center_cluster = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         right_cluster = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        for w in (menu_btn, ai_btn):
+
+        # Pinned apps: right-click any app in the launcher or taskbar to pin it.
+        self.pins_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.pins_box.add_css_class("zde-pins")
+        self.refresh_pins()
+
+        for w in (menu_btn, self.pins_box, ai_btn):
             root.remove(w); left_cluster.append(w)
         for w in (self.ws_box, self.layout_btn, task_scroll):
             root.remove(w); center_cluster.append(w)
@@ -409,6 +415,57 @@ class Panel(Gtk.ApplicationWindow):
         visible = bool(visible)
         self.ws_box.set_visible(visible)
         self.layout_btn.set_visible(visible)
+
+    # ------------------------- Dock pins ----------------------------------- #
+    def refresh_pins(self) -> None:
+        """Rebuild the pinned-app buttons from settings.json (pinned_apps)."""
+        try:
+            from .. import preferences
+            pins = list(preferences.load().get("pinned_apps", []))
+        except Exception:
+            pins = []
+        while True:
+            child = self.pins_box.get_first_child()
+            if child is None:
+                break
+            self.pins_box.remove(child)
+        for pin in pins[:12]:
+            btn = Gtk.Button()
+            btn.add_css_class("zde-icon-btn")
+            icon = Gtk.Image.new_from_icon_name(str(pin.get("icon") or "application-x-executable"))
+            icon.set_pixel_size(22)
+            btn.set_child(icon)
+            btn.set_tooltip_text(str(pin.get("name") or "Pinned app"))
+            cmd = str(pin.get("cmd") or "")
+            btn.connect("clicked", lambda _b, c=cmd: self._launch_pinned(c))
+            gesture = Gtk.GestureClick.new()
+            gesture.set_button(3)
+            gesture.connect("pressed", lambda _g, _n, _x, _y, p=pin: self._toggle_pin(p))
+            btn.add_controller(gesture)
+            self.pins_box.append(btn)
+
+    def _launch_pinned(self, cmd: str) -> None:
+        if not cmd:
+            return
+        app = self.get_application()
+        ipc = getattr(app, "ipc", None)
+        if ipc is not None:
+            ipc.send_command("exec", cmd)
+
+    def _toggle_pin(self, pin: dict) -> None:
+        """Add or remove a pin in settings.json and refresh the bar."""
+        try:
+            from .. import preferences
+            prefs = preferences.load()
+            pins = [p for p in prefs.get("pinned_apps", [])
+                    if p.get("cmd") != pin.get("cmd")]
+            if not any(p.get("cmd") == pin.get("cmd") for p in prefs.get("pinned_apps", [])):
+                pins.append(pin)
+            prefs["pinned_apps"] = pins[:12]
+            preferences.save(prefs)
+        except Exception:
+            pass
+        self.refresh_pins()
 
     def apply_dock_height(self, height: int) -> None:
         """Resize the layer surface and its exclusive zone live."""
@@ -763,6 +820,14 @@ class Panel(Gtk.ApplicationWindow):
             middle.set_button(2)  # Middle mouse button
             middle.connect("pressed", close_middle)
             btn.add_controller(middle)
+
+            # Right-click (button 3): pin this running app to the dock.
+            right = Gtk.GestureClick.new()
+            right.set_button(3)
+            right.connect("pressed", lambda _g, _n, _x, _y, t=title, a=app_id:
+                          self._toggle_pin({"name": t, "icon": self._icon_for(a),
+                                            "cmd": a or t}))
+            btn.add_controller(right)
             self.taskbar.append(btn)
 
     # ------------------------- General update ----------------------------- #

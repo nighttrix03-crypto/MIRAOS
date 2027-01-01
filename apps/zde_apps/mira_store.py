@@ -15,7 +15,8 @@ through a managed browser policy.
 
 Every long operation runs on a worker thread; UI updates hop back to the
 GTK main loop through GLib.idle_add. Comments in this module are English
-by project policy; user-facing strings are English (i18n lives in the shell).
+by project policy; user-facing strings pass through the shared i18n
+engine (zde_shell.i18n via apps.zde_apps.common).
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
-from .common import run_foot  # noqa: E402
+from .common import init_i18n, run_foot, settings  # noqa: E402
 
 STATE_DIR = Path.home() / ".config" / "miraos"
 STATE_FILE = STATE_DIR / "store-state.json"
@@ -478,6 +479,10 @@ def configure_brave_abdm_policy() -> tuple[bool, str]:
 def build_store(win: Gtk.ApplicationWindow, _app) -> None:
     system = detect_system()
     state = load_state()
+    i18n = init_i18n(settings())
+
+    def tr(key: str) -> str:
+        return i18n.tr(key)
 
     root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
     root.set_margin_top(14); root.set_margin_bottom(14)
@@ -501,7 +506,7 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
 
     # Search + category bar.
     search = Gtk.SearchEntry()
-    search.set_placeholder_text("Search apps, tools, runtimes…")
+    search.set_placeholder_text(tr("Search for an app or setting…  (e.g. firefox, vlc)"))
     root.append(search)
 
     cat_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -569,7 +574,7 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
     rail_rows: dict[str, Gtk.ListBoxRow] = {}
     for cat in CATEGORIES:
         row = Gtk.ListBoxRow()
-        row.set_child(Gtk.Label(label=cat, xalign=0))
+        row.set_child(Gtk.Label(label=tr(cat), xalign=0))
         row._cat = cat  # type: ignore[attr-defined]
         rail.append(row)
         rail_rows[cat] = row
@@ -580,13 +585,60 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
 
     list_box = Gtk.ListBox()
     list_box.add_css_class("zde-app-list")
-    list_box.set_selection_mode(Gtk.SelectionMode.NONE)
+    list_box.set_selection_mode(Gtk.SelectionMode.SINGLE)
     scroll = Gtk.ScrolledWindow()
     scroll.set_hexpand(True); scroll.set_vexpand(True)
     scroll.set_child(list_box)
     cards_frame = Gtk.Frame(); cards_frame.add_css_class("card")
     cards_frame.set_child(scroll)
     body.append(cards_frame)
+
+    # Details pane: rich information for the currently selected app.
+    det_frame = Gtk.Frame(); det_frame.add_css_class("card")
+    det_frame.set_size_request(225, -1)
+    det_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+    det_box.set_margin_top(12); det_box.set_margin_bottom(12)
+    det_box.set_margin_start(12); det_box.set_margin_end(12)
+    det_frame.set_child(det_box)
+    body.append(det_frame)
+
+    def show_details(app: dict) -> None:
+        while True:
+            child = det_box.get_first_child()
+            if child is None:
+                break
+            det_box.remove(child)
+        icon = _icon(app.get("icon", "mira-store"))
+        icon.set_pixel_size(64)
+        icon.set_halign(Gtk.Align.CENTER)
+        det_box.append(icon)
+        name = Gtk.Label(label=app["name"]); name.add_css_class("h1")
+        name.set_wrap(True); name.set_justify(Gtk.Justification.CENTER)
+        det_box.append(name)
+        desc = Gtk.Label(label=app["desc"]); desc.set_wrap(True); desc.set_xalign(0)
+        desc.add_css_class("muted")
+        det_box.append(desc)
+        plan = plan_install(app, system)
+        chip = Gtk.Label(label=f"source: {plan[0] if plan else 'appimage'}")
+        chip.add_css_class("chip"); chip.set_halign(Gtk.Align.CENTER)
+        det_box.append(chip)
+        cats = Gtk.Label(label=app.get("cat", ""))
+        cats.add_css_class("muted"); cats.set_halign(Gtk.Align.CENTER)
+        det_box.append(cats)
+        if is_installed(app, system, state):
+            b = Gtk.Button(label=tr("Remove")); b.add_css_class("ghost")
+            b.connect("clicked", lambda _b, a=app: run_remove(a))
+        else:
+            b = Gtk.Button(label=tr("Install")); b.add_css_class("primary")
+            b.connect("clicked", lambda _b, a=app: run_install(a))
+        det_box.append(b)
+
+    def on_row_selected(_lb, row) -> None:
+        app = getattr(row, "_zde_app", None)
+        if app:
+            show_details(app)
+
+    list_box.connect("row-selected", on_row_selected)
 
     current_cat = {"name": "Discover"}
     query = {"text": ""}
@@ -712,11 +764,11 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
 
         installed = is_installed(app, system, state)
         if installed:
-            btn = Gtk.Button(label="Remove")
+            btn = Gtk.Button(label=tr("Remove"))
             btn.add_css_class("ghost")
             btn.connect("clicked", lambda _b, a=app: run_remove(a))
         else:
-            btn = Gtk.Button(label="Install")
+            btn = Gtk.Button(label=tr("Install"))
             btn.add_css_class("primary")
             btn.connect("clicked", lambda _b, a=app: run_install(a))
         box.append(btn)
@@ -743,6 +795,7 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
         pop.set_child(pop_box)
         menu.set_popover(pop)
         box.append(menu)
+        row._zde_app = app  # type: ignore[attr-defined]
         return row
 
     def clear_list() -> None:
@@ -768,6 +821,12 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
             empty = Gtk.Label(label="No matching apps.")
             empty.add_css_class("muted")
             list_box.append(empty)
+        else:
+            first = list_box.get_first_child()
+            first_app = getattr(first, "_zde_app", None)
+            if first_app:
+                list_box.select_row(first)
+                show_details(first_app)
 
     def on_search(entry: Gtk.SearchEntry) -> None:
         query["text"] = entry.get_text()

@@ -30,7 +30,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
-from .common import config_dir, run_foot  # noqa: E402
+from .common import config_dir, get_i18n, run_foot  # noqa: E402
 
 CONFIG_PATH = config_dir() / "miraos" / "ai.json"
 SKILLS_DIR = Path.home() / ".local/share/miraos/ai-skills"
@@ -393,7 +393,7 @@ def build_mira_ai(win: Gtk.ApplicationWindow, _app) -> None:
     header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
     titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
     titles.set_hexpand(True)
-    title = Gtk.Label(label="Mira AI"); title.add_css_class("mira-head"); title.set_xalign(0)
+    title = Gtk.Label(label=get_i18n().tr("Mira AI")); title.add_css_class("mira-head"); title.set_xalign(0)
     sub = Gtk.Label(label="Google Gemini · local tools"); sub.add_css_class("mira-sub"); sub.set_xalign(0)
     titles.append(title); titles.append(sub)
     header.append(titles)
@@ -428,7 +428,7 @@ def build_mira_ai(win: Gtk.ApplicationWindow, _app) -> None:
     root.append(scroll)
 
     input_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-    entry = Gtk.Entry(); entry.set_placeholder_text("Ask Mira AI…")
+    entry = Gtk.Entry(); entry.set_placeholder_text(get_i18n().tr("Ask Mira AI…"))
     entry.set_hexpand(True)
     input_row.append(entry)
     send_btn = Gtk.Button(label="Send"); send_btn.add_css_class("primary")

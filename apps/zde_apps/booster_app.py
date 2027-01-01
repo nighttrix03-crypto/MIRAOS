@@ -21,6 +21,8 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
+from .common import get_i18n  # noqa: E402
+
 
 def read_mem() -> tuple[int, int, int]:
     """Return (total_mb, available_mb, swap_total_mb)."""
@@ -87,10 +89,11 @@ def build_booster(win: Gtk.ApplicationWindow, _app) -> None:
     root.set_margin_start(20); root.set_margin_end(20)
     win.set_child(root)
 
-    title = Gtk.Label(label="Mira Performance Booster")
+    title = Gtk.Label(label=get_i18n().tr("Mira Performance Booster"))
     title.add_css_class("h1"); title.set_xalign(0)
     root.append(title)
-    sub = Gtk.Label(label="On-demand tuning — no background service is installed.")
+    sub = Gtk.Label(label=get_i18n().tr(
+        "On-demand tuning — no background service is installed."))
     sub.add_css_class("muted"); sub.set_xalign(0)
     root.append(sub)
 

@@ -16,7 +16,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf, GLib, Gtk  # noqa: E402
 
-from .common import run_foot  # noqa: E402
+from .common import get_i18n, run_foot  # noqa: E402
 
 PICTURES = Path.home() / "Pictures" / "Screenshots"
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"}
@@ -451,6 +451,6 @@ def build_shot(win: Gtk.ApplicationWindow, _app) -> None:
 
 
 def _title(text: str) -> Gtk.Label:
-    lbl = Gtk.Label(label=text)
+    lbl = Gtk.Label(label=get_i18n().tr(text.strip()))
     lbl.add_css_class("h1"); lbl.set_xalign(0)
     return lbl

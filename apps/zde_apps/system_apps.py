@@ -28,7 +28,7 @@ def build_notes(win: Gtk.ApplicationWindow, _app) -> None:
     win.set_child(box)
 
     head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-    title = Gtk.Label(label=" ZDE Notes")
+    title = Gtk.Label(label=get_i18n().tr("Notes"))
     title.add_css_class("h1"); title.set_hexpand(True); title.set_xalign(0)
     status = Gtk.Label(label="Autosaved")
     status.add_css_class("muted")
@@ -171,7 +171,7 @@ def build_monitor(win: Gtk.ApplicationWindow, _app) -> None:
     box.set_margin_start(14); box.set_margin_end(14)
     win.set_child(box)
 
-    title = Gtk.Label(label=" System Monitor")
+    title = Gtk.Label(label=get_i18n().tr("System Monitor"))
     title.add_css_class("h1"); title.set_xalign(0)
     box.append(title)
 
@@ -426,7 +426,10 @@ def build_cleaner(win: Gtk.ApplicationWindow, _app) -> None:
     box.append(note)
 
 
+from .common import get_i18n, run_foot  # noqa: E402
+
+
 def _h(text: str) -> Gtk.Label:
-    lbl = Gtk.Label(label=text)
+    lbl = Gtk.Label(label=get_i18n().tr(text.strip()))
     lbl.add_css_class("h1"); lbl.set_xalign(0)
     return lbl

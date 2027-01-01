@@ -49,6 +49,67 @@ def shell_pkg_dir() -> Path | None:
     return None
 
 
+def init_i18n(prefs: dict):
+    """Load the shared shell i18n engine and activate the saved language.
+
+    Every app therefore translates through exactly the same engine as the
+    shell (zde_shell.i18n). If the shell package cannot be found, a safe
+    pass-through translator is returned so apps never break.
+    """
+    pkg = shell_pkg_dir()
+    if pkg is not None:
+        parent = str(pkg.parent)
+        if parent not in sys.path:
+            sys.path.insert(0, parent)
+    try:
+        from zde_shell import i18n  # type: ignore
+        i18n.set_language(str(prefs.get("language", "en")))
+        return i18n
+    except ImportError:
+        class _Fallback:
+            @staticmethod
+            def tr(key: str) -> str:
+                return key
+
+            @staticmethod
+            def is_rtl() -> bool:
+                return False
+
+        return _Fallback()
+
+
+_i18n_module = None
+
+
+def get_i18n():
+    """Cached access to the shared i18n engine (initialized from settings.json)."""
+    global _i18n_module
+    if _i18n_module is None:
+        _i18n_module = init_i18n(settings())
+    return _i18n_module
+
+
+def play_system_sound(name: str) -> None:
+    """Play a short system sound effect if a sound server helper exists.
+
+    Uses canberra-gtk-play (standard on most distros) and fails silently so
+    the zero-freeze policy is never affected by missing audio assets.
+    """
+    import shutil
+    import subprocess
+
+    if shutil.which("canberra-gtk-play") is None:
+        return
+    try:
+        subprocess.Popen(
+            ["canberra-gtk-play", "-i", name],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError:
+        pass
+
+
 _EXTRA_CSS = b"""
 .zde-app { background-color: @base; color: @text; }
 .zde-app .card { background:@solid_surface; border:1px solid @border; border-radius:16px; padding:14px; }
@@ -95,6 +156,8 @@ def launch(key: str, title: str, width: int, height: int, build) -> int:
     """Create a single GTK4 application and run build(window, app)."""
     prefs = settings()
     theme_id = str(prefs.get("theme", "catppuccin-mocha"))
+    i18n = init_i18n(prefs)
+    rtl = bool(i18n.is_rtl())
 
     class _App(Gtk.Application):
         def __init__(self):
@@ -109,6 +172,8 @@ def launch(key: str, title: str, width: int, height: int, build) -> int:
             win.set_title(title)
             win.set_default_size(width, height)
             win.add_css_class("zde-app")
+            if rtl:
+                win.set_default_direction(Gtk.TextDirection.RTL)
             try:
                 win.set_icon_name(f"zde-{key}")
             except Exception:

@@ -45,6 +45,7 @@ media|ZDE Media Player|مشغل ZDE|Lecteur ZDE|Reproductor ZDE|AudioVideo;Playe
 viewer|ZDE Image Viewer|عارض الصور ZDE|Visionneuse ZDE|Visor ZDE|Graphics;Viewer;|py
 cleaner|ZDE Cleaner|منظف ZDE|Nettoyeur ZDE|Limpiador ZDE|System;Utility;|py
 booster|Mira Booster|معزز Mira|Boost Mira|Impulsor Mira|System;Utility;Game;|py
+guard|Mira Smart Guard|حارس Mira الذكي|Garde Mira Intelligent|Guard Inteligente Mira|System;Utility;Security;|py
 wine|Mira Wine Studio|استوديو Mira Wine|Studio Mira Wine|Estudio Mira Wine|System;Emulator;Wine;|py
 installer|MiraOS Installer|مثبت MiraOS|Installeur MiraOS|Instalador MiraOS|System;Settings;|py
 "

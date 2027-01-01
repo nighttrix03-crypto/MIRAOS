@@ -108,9 +108,10 @@ def _run_in_foot(command: str) -> str:
 
 
 class Launcher(Gtk.ApplicationWindow):
-    def __init__(self, app: Gtk.Application, on_exec):
+    def __init__(self, app: Gtk.Application, on_exec, on_pins_changed=None):
         super().__init__(application=app)
         self.on_exec = on_exec
+        self.on_pins_changed = on_pins_changed
         self._index: dict[str, tuple[float, dict]] = {}
         self._entries: list[dict] = []
         self._active_cat = "all"
@@ -127,17 +128,19 @@ class Launcher(Gtk.ApplicationWindow):
         # Search
         self.search = Gtk.SearchEntry()
         self.search.add_css_class("zde-search")
-        self.search.set_placeholder_text("Search for an app or setting…  (e.g. firefox, vlc)")
+        self.search.set_placeholder_text(
+            _i18n.tr("Search for an app or setting…  (e.g. firefox, vlc)"))
         self.search.connect("search-changed", lambda _e: self._refresh())
         self.search.connect("activate", lambda _e: self._activate_first())
         card.append(self.search)
 
         # Categories
+        from .. import i18n as _i18n  # Shared translation engine
         self.cat_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         self.cat_box.add_css_class("zde-cats")
         self._cat_buttons: dict[str, Gtk.Button] = {}
         for cid, label, _match in CATEGORIES:
-            btn = Gtk.Button(label=label)
+            btn = Gtk.Button(label=_i18n.tr(label))
             btn.add_css_class("zde-cat")
             btn.connect("clicked", lambda _b, c=cid: self._set_category(c))
             self._cat_buttons[cid] = btn
@@ -185,7 +188,7 @@ class Launcher(Gtk.ApplicationWindow):
             box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             img = Gtk.Image.new_from_icon_name(icon)
             box.append(img)
-            box.append(Gtk.Label(label=label))
+            box.append(Gtk.Label(label=_i18n.tr(label)))
             b.set_child(box)
             b.add_css_class("zde-power-btn")
             if danger:
@@ -382,9 +385,50 @@ class Launcher(Gtk.ApplicationWindow):
         texts.append(name)
         texts.append(desc)
         box.append(texts)
+
+        # Right-click (button 3) opens the pin-to-dock quick menu.
+        gesture = Gtk.GestureClick.new()
+        gesture.set_button(3)
+        gesture.connect("pressed", lambda _g, _n, _x, _y: self._show_pin_menu(box, entry))
+        box.add_controller(gesture)
+
         row.set_child(box)
         row._zde_cmd = entry["cmd"]  # type: ignore[attr-defined]
         return row
+
+    def _show_pin_menu(self, parent: Gtk.Widget, entry: dict) -> None:
+        """Popover with Pin/Unpin for the dock, persisted in settings.json."""
+        from .. import preferences
+
+        prefs = preferences.load()
+        pins: list[dict] = list(prefs.get("pinned_apps", []))
+        pinned = any(p.get("cmd") == entry["cmd"] for p in pins)
+
+        popover = Gtk.Popover()
+        popover.set_parent(parent)
+        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        menu.add_css_class("zde-pin-menu")
+        pin_btn = Gtk.Button(
+            label="Unpin from Dock" if pinned else "Pin to Dock")
+        pin_btn.add_css_class("zde-ghost-btn")
+
+        def do_pin(_b):
+            prefs = preferences.load()
+            pins = [p for p in prefs.get("pinned_apps", [])
+                    if p.get("cmd") != entry["cmd"]]
+            if not pinned:
+                pins.append({"name": entry["name"], "icon": entry["icon"],
+                             "cmd": entry["cmd"]})
+            prefs["pinned_apps"] = pins[:12]
+            preferences.save(prefs)
+            if self.on_pins_changed:
+                self.on_pins_changed()
+            popover.popdown()
+
+        pin_btn.connect("clicked", do_pin)
+        menu.append(pin_btn)
+        popover.set_child(menu)
+        popover.popup()
 
     def _show_install(self, query: str) -> None:
         managers = detect_package_managers()

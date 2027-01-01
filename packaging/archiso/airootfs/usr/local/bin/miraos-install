@@ -44,6 +44,9 @@ fi
 MIRA_USER="${MIRA_USER:-mira}"
 MIRA_PASS="${MIRA_PASS:-mira}"
 MIRA_LOCALE="${MIRA_LOCALE:-en_US.UTF-8}"
+MIRA_HOSTNAME="${MIRA_HOSTNAME:-miraos}"
+# ZDE interface language code (e.g. es, fr, ar); defaults to the locale base.
+MIRA_LANG="${MIRA_LANG:-${MIRA_LOCALE%%_*}}"
 
 if [[ "$DISK" == *nvme* || "$DISK" == *mmcblk* ]]; then
   EFI_PART="${DISK}p1"; ROOT_PART="${DISK}p2"
@@ -138,16 +141,34 @@ CHROOT
 
 echo "==> Applying account/locale choices"
 arch-chroot /mnt /usr/bin/env MU="${MIRA_USER}" MP="${MIRA_PASS}" ML="${MIRA_LOCALE}" \
+  MH="${MIRA_HOSTNAME}" MLANG="${MIRA_LANG}" \
   bash -c '
     set -e
     echo "${ML} UTF-8" > /etc/locale.gen
     locale-gen || true
     echo "LANG=${ML}" > /etc/locale.conf
+    echo "${MH}" > /etc/hostname
     echo "mira:${MP}" | chpasswd
     if [ "${MU}" != "mira" ] && id mira >/dev/null 2>&1; then
       usermod -l "${MU}" mira
       groupmod -n "${MU}" mira
       usermod -d "/home/${MU}" -m "${MU}"
+    fi
+    # Seed the default user with a translated MiraOS first-run configuration.
+    mkdir -p /etc/skel/.config/zde
+    cat > /etc/skel/.config/zde/settings.json <<SKEL
+{
+  "language": "${MLANG}",
+  "locale": "${ML}",
+  "theme": "catppuccin-mocha",
+  "sound_effects": true
+}
+SKEL
+    # Apply the same seed to the created account if it already exists.
+    if id "${MU}" >/dev/null 2>&1; then
+      mkdir -p "/home/${MU}/.config/zde"
+      cp /etc/skel/.config/zde/settings.json "/home/${MU}/.config/zde/settings.json"
+      chown -R "${MU}:${MU}" "/home/${MU}/.config" 2>/dev/null || true
     fi
   ' || echo "Account customization partially failed; default mira/mira remains."
 
@@ -161,7 +182,8 @@ fi
 arch-chroot /mnt grub-mkconfig -o /boot/grub/grub.cfg
 
 # Ensure the copied user home is owned correctly.
-arch-chroot /mnt chown -R mira:mira /home/mira 2>/dev/null || true
+arch-chroot /mnt chown -R "${MIRA_USER}:${MIRA_USER}" "/home/${MIRA_USER}" 2>/dev/null \
+  || arch-chroot /mnt chown -R mira:mira /home/mira 2>/dev/null || true
 
 echo
 echo "=================================================="

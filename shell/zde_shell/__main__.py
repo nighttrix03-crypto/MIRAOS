@@ -69,6 +69,7 @@ from .ipc import IpcClient  # noqa: E402
 from .protocol import bootstrap_ready  # noqa: E402
 from .widgets import Launcher, Panel  # noqa: E402
 from .widgets.palette import PaletteWindow  # noqa: E402
+from .widgets.clipboard import ClipboardWindow  # noqa: E402
 from .settings_app import SettingsWindow  # noqa: E402
 from .background import BackgroundWindow  # noqa: E402
 
@@ -91,6 +92,7 @@ class ZdeApp(Gtk.Application):
         self.panel: Panel | None = None
         self.launcher: Launcher | None = None
         self.palette: PaletteWindow | None = None
+        self.clipboard: ClipboardWindow | None = None
         self.settings_window: SettingsWindow | None = None
         self.background_window: BackgroundWindow | None = None
         self.css_provider: Gtk.CssProvider | None = None
@@ -100,6 +102,9 @@ class ZdeApp(Gtk.Application):
     # ------------------------------ Lifecycle ------------------------------- #
     def do_startup(self) -> None:
         Gtk.Application.do_startup(self)
+        # Activate the saved interface language before any widget is built.
+        from . import i18n as _i18n
+        _i18n.set_language(str(self.prefs.get("language", "en")))
         self.css_provider = Gtk.CssProvider()
         try:
             theme_mod.apply_to_provider(self.css_provider, self.prefs.get("theme"))
@@ -115,7 +120,8 @@ class ZdeApp(Gtk.Application):
         if self.panel is not None:
             return
         self.ipc = IpcClient(self.ipc_path, self.on_event, self.on_connection)
-        self.launcher = Launcher(self, on_exec=self.exec_app)
+        self.launcher = Launcher(self, on_exec=self.exec_app,
+                                 on_pins_changed=self.refresh_pins)
         self.panel = Panel(
             self,
             on_open_launcher=self.toggle_launcher,
@@ -213,6 +219,8 @@ class ZdeApp(Gtk.Application):
             self.toggle_launcher()
         elif name == "palette":
             self.toggle_palette()
+        elif name == "clipboard":
+            self.toggle_clipboard()
         elif name == "screenshot":
             path = event.get("path")
             if path:
@@ -240,6 +248,19 @@ class ZdeApp(Gtk.Application):
             self.palette = PaletteWindow(
                 self, on_exec=self.exec_app, on_action=self.palette_action)
         self.palette.toggle()
+
+    def toggle_clipboard(self) -> None:
+        if self.clipboard is None:
+            self.clipboard = ClipboardWindow(self)
+        if self.clipboard.get_visible():
+            self.clipboard.hide()
+        else:
+            self.clipboard.show_clipboard()
+
+    def refresh_pins(self) -> None:
+        """Rebuild the dock pinned-app buttons after a pin/unpin action."""
+        if self.panel is not None:
+            self.panel.refresh_pins()
 
     def palette_action(self, action: str) -> None:
         if action == "lock":

@@ -16,6 +16,8 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk  # noqa: E402
 
+from .common import get_i18n  # noqa: E402
+
 ZDE_SETTINGS = Path.home() / ".config" / "zde" / "settings.json"
 MIRA_DIR = Path.home() / ".config" / "miraos"
 AI_CONFIG = MIRA_DIR / "ai.json"
@@ -95,10 +97,11 @@ def build_welcome(win: Gtk.ApplicationWindow, _app) -> None:
     logo.set_pixel_size(128)
     logo.set_halign(Gtk.Align.CENTER)
     page0.append(logo)
-    h = Gtk.Label(label="Welcome to MiraOS 2.0")
+    h = Gtk.Label(label=get_i18n().tr("Welcome to MiraOS 2.0"))
     h.add_css_class("h1"); h.set_halign(Gtk.Align.CENTER)
     page0.append(h)
-    sub = Gtk.Label(label="A fast, zero-freeze desktop built on ZDE and Wayland.")
+    sub = Gtk.Label(label=get_i18n().tr(
+        "A fast, zero-freeze desktop built on ZDE and Wayland."))
     sub.add_css_class("muted"); sub.set_halign(Gtk.Align.CENTER)
     page0.append(sub)
     feats = Gtk.Label(
@@ -114,7 +117,7 @@ def build_welcome(win: Gtk.ApplicationWindow, _app) -> None:
 
     # ---- Step 1: language ------------------------------------------------ #
     page1 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-    t1 = Gtk.Label(label="Choose your language"); t1.add_css_class("h1"); t1.set_xalign(0)
+    t1 = Gtk.Label(label=get_i18n().tr("Choose your language")); t1.add_css_class("h1"); t1.set_xalign(0)
     page1.append(t1)
     lang_store = Gtk.StringList.new([name for _code, name in LANGUAGES])
     lang_dd = Gtk.DropDown(model=lang_store)
@@ -129,7 +132,7 @@ def build_welcome(win: Gtk.ApplicationWindow, _app) -> None:
 
     # ---- Step 2: theme --------------------------------------------------- #
     page2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-    t2 = Gtk.Label(label="Pick a theme"); t2.add_css_class("h1"); t2.set_xalign(0)
+    t2 = Gtk.Label(label=get_i18n().tr("Pick a theme")); t2.add_css_class("h1"); t2.set_xalign(0)
     page2.append(t2)
     theme_store = Gtk.StringList.new([name for _id, name in THEMES])
     theme_dd = Gtk.DropDown(model=theme_store)
@@ -144,7 +147,7 @@ def build_welcome(win: Gtk.ApplicationWindow, _app) -> None:
 
     # ---- Step 3: Mira AI key --------------------------------------------- #
     page3 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-    t3 = Gtk.Label(label="Set up Mira AI"); t3.add_css_class("h1"); t3.set_xalign(0)
+    t3 = Gtk.Label(label=get_i18n().tr("Set up Mira AI")); t3.add_css_class("h1"); t3.set_xalign(0)
     page3.append(t3)
     ai_entry = Gtk.PasswordEntry()
     ai_entry.set_property("show-peek-icon", True)
@@ -162,7 +165,7 @@ def build_welcome(win: Gtk.ApplicationWindow, _app) -> None:
 
     # ---- Step 4: preferences + finish ------------------------------------ #
     page4 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-    t4 = Gtk.Label(label="Final touches"); t4.add_css_class("h1"); t4.set_xalign(0)
+    t4 = Gtk.Label(label=get_i18n().tr("Final touches")); t4.add_css_class("h1"); t4.set_xalign(0)
     page4.append(t4)
 
     ws_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)

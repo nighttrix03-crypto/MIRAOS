@@ -446,3 +446,12 @@ scrollbar slider:hover { background-color: @subtext; }
 .zde-cc-tile { transition: background-color 160ms ease, border-color 160ms ease; }
 .zde-cc-tile:hover { border-color: alpha(@accent, 0.45); }
 entry, .entry { transition: border-color 160ms ease, box-shadow 160ms ease; }
+
+/* ===========================================================================
+   Dock pins and clipboard manager
+   =========================================================================== */
+.zde-pins { margin-inline-start: 2px; }
+.zde-pins .zde-icon-btn { min-width: 30px; min-height: 30px; border-radius: 10px; }
+.zde-pin-menu { padding: 6px; }
+.zde-pin-menu button { min-width: 150px; }
+.zde-palette-window .zde-palette-card row { min-height: 42px; }

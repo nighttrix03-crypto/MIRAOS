@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -75,6 +76,27 @@ def foot(command: str) -> None:
     subprocess.Popen(["/bin/sh", "-c", line], stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      start_new_session=True)
+
+
+def _play_system_sound(name: str) -> None:
+    """Play a short system sound if the sound_effects preference is on.
+
+    Uses canberra-gtk-play when present; fails silently so the zero-freeze
+    policy is never affected by missing audio assets.
+    """
+    try:
+        if not preferences.load().get("sound_effects", True):
+            return
+    except Exception:
+        pass
+    if shutil.which("canberra-gtk-play") is None:
+        return
+    try:
+        subprocess.Popen(["canberra-gtk-play", "-i", name],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except OSError:
+        pass
 
 
 class SettingsWindow(Gtk.ApplicationWindow):
@@ -234,6 +256,18 @@ class SettingsWindow(Gtk.ApplicationWindow):
                                                   self.save(font_scale=round(s.get_value(), 2))))
         r.append(scale); r.append(val)
 
+        snd = self.card(body, "System Sounds",
+                        "Subtle feedback sounds for interface actions.")
+        r = self.row(snd)
+        sw = Gtk.Switch()
+        sw.set_active(bool(self.prefs.get("sound_effects", True)))
+        def on_sound(s, _p):
+            self.save(sound_effects=s.get_active())
+            if s.get_active():
+                _play_system_sound("bell")
+        sw.connect("notify::active", on_sound)
+        r.append(Gtk.Label(label="Enable system sound effects")); r.append(sw)
+
     def _set_theme(self, tid: str) -> None:
         self.save(theme=tid)
         if hasattr(self.zde, "apply_theme"):
@@ -320,6 +354,43 @@ class SettingsWindow(Gtk.ApplicationWindow):
                       "Workspaces also switch with Mod+1..Mod+5 either way.")
         hint.set_wrap(True)
         p.append(hint)
+
+        # Pinned apps management (right-click pinning in launcher/taskbar).
+        pins = self.card(body, "Pinned Apps",
+                         "Right-click any app in the Start menu or taskbar to pin it to the dock.")
+        pin_flow = Gtk.FlowBox()
+        pin_flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        pin_flow.set_max_children_per_line(8)
+        pins.append(pin_flow)
+        current = list(self.prefs.get("pinned_apps", []))
+        if not current:
+            empty = Gtk.Label(xalign=0); empty.add_css_class("muted")
+            empty.set_text("Nothing pinned yet — right-click an app to pin it.")
+            pin_flow.append(empty)
+        for pin in current[:12]:
+            chip = Gtk.Button()
+            chip.add_css_class("zde-ghost-btn")
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            ic = Gtk.Image.new_from_icon_name(
+                str(pin.get("icon") or "application-x-executable"))
+            ic.set_pixel_size(16)
+            row.append(ic)
+            row.append(Gtk.Label(label=str(pin.get("name") or pin.get("cmd") or "App")))
+            rm = Gtk.Image.new_from_icon_name("window-close-symbolic")
+            rm.set_pixel_size(12)
+            row.append(rm)
+            chip.set_child(row)
+            def unpin(_b, cmd=str(pin.get("cmd") or "")):
+                prefs = preferences.load()
+                prefs["pinned_apps"] = [x for x in prefs.get("pinned_apps", [])
+                                        if x.get("cmd") != cmd]
+                preferences.save(prefs)
+                panel = getattr(self.zde, "panel", None)
+                if panel is not None and hasattr(panel, "refresh_pins"):
+                    panel.refresh_pins()
+                chip.destroy()
+            chip.connect("clicked", unpin)
+            pin_flow.insert(chip, -1)
 
     # ----------------------------- Display -------------------------------- #
     def _build_display(self) -> None:
