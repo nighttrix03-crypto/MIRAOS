@@ -167,6 +167,8 @@ class Panel(Gtk.ApplicationWindow):
         self.on_screenshot = on_screenshot
         self.on_open_ai = on_open_ai
         self.max_workspaces = max_workspaces
+        self._dock_height = PANEL_HEIGHT
+        self._dock_opacity = 1.0
 
         self._muted = False
         self._volume = 0
@@ -326,6 +328,15 @@ class Panel(Gtk.ApplicationWindow):
             pass
         self.set_default_size(mon_w, PANEL_HEIGHT)
         self.set_size_request(mon_w, -1)
+        self._mon_w = mon_w
+
+        # Restore saved dock density/appearance after the surface is sized.
+        try:
+            _prefs = preferences.load()
+            self.apply_dock_height(int(_prefs.get("dock_height", PANEL_HEIGHT)))
+            self.apply_dock_opacity(int(_prefs.get("dock_opacity", 100)) / 100.0)
+        except Exception:
+            pass
 
         if HAS_LAYER_SHELL:
             Gtk4LayerShell.init_for_window(self)
@@ -398,6 +409,28 @@ class Panel(Gtk.ApplicationWindow):
         visible = bool(visible)
         self.ws_box.set_visible(visible)
         self.layout_btn.set_visible(visible)
+
+    def apply_dock_height(self, height: int) -> None:
+        """Resize the layer surface and its exclusive zone live."""
+        h = max(38, min(64, int(height)))
+        self._dock_height = h
+        mon_w = getattr(self, "_mon_w", 1280)
+        self.set_default_size(mon_w, h)
+        self.set_size_request(mon_w, h)
+        try:
+            if HAS_LAYER_SHELL:
+                Gtk4LayerShell.set_exclusive_zone(self, h)
+        except (TypeError, ValueError):
+            pass
+
+    def apply_dock_opacity(self, fraction: float) -> None:
+        """Window-level opacity (the pill keeps its own glass background)."""
+        value = max(0.55, min(1.0, float(fraction)))
+        self._dock_opacity = value
+        try:
+            self.set_opacity(value)
+        except Exception:
+            pass
 
     # ------------------------- Layout ------------------------------------- #
     def set_layout_mode(self, mode: str) -> None:

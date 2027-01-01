@@ -23,6 +23,7 @@ enum Action {
     Quit,
     ToggleLayout,
     ToggleLauncher,
+    Palette,
     Screenshot,
     Lock,
     Ai,
@@ -79,6 +80,10 @@ fn shortcut(modifiers: ModifiersState, keysym: Keysym) -> Action {
     if keysym == Keysym::l {
         return Action::Lock;
     }
+    // Mod+K: Mira Command Palette.
+    if keysym == Keysym::k || keysym == Keysym::K {
+        return Action::Palette;
+    }
     // Mod+A (or a with CapsLock): Mira AI assistant.
     if keysym == Keysym::a || keysym == Keysym::A {
         return Action::Ai;
@@ -132,6 +137,7 @@ impl ZdeState {
                     Action::Quit => self.loop_signal.stop(),
                     Action::ToggleLayout => self.handle_command(&serde_json::json!({"cmd": "toggle_layout"})),
                     Action::ToggleLauncher => self.handle_command(&serde_json::json!({"cmd": "toggle_launcher"})),
+                    Action::Palette => self.broadcast(serde_json::json!({"event": "palette"})),
                     Action::Screenshot => self.handle_command(&serde_json::json!({"cmd": "screenshot"})),
                     // Media keys: the compositor emits the event and the shell runs wpctl (the audio source lives in Python).
                     Action::VolumeUp => self.broadcast(serde_json::json!({"event": "media", "action": "volume_up"})),

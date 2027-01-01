@@ -25,15 +25,25 @@ echo "=================================================="
 echo
 lsblk -d -o NAME,SIZE,MODEL,TYPE | awk '$4=="disk" || NR==1'
 echo
-read -r -p "Target disk (e.g. /dev/sda or /dev/nvme0n1): " DISK
+# Non-interactive mode for the graphical installer: TARGET_DISK + CONFIRM_ERASE.
+DISK="${TARGET_DISK:-}"
+if [[ -z "$DISK" ]]; then
+  read -r -p "Target disk (e.g. /dev/sda or /dev/nvme0n1): " DISK
+fi
 [[ -b "$DISK" ]] || { echo "Block device not found: $DISK" >&2; exit 1; }
 
-# Refuse obviously dangerous targets (the live/root disk is allowed only
-# after explicit confirmation because this is a dedicated installer ISO).
 echo
 echo "WARNING: ALL DATA ON $DISK WILL BE ERASED."
-read -r -p "Type ERASE to continue: " CONFIRM
+CONFIRM="${CONFIRM_ERASE:-}"
+if [[ "$CONFIRM" != "ERASE" ]]; then
+  read -r -p "Type ERASE to continue: " CONFIRM
+fi
 [[ "$CONFIRM" == "ERASE" ]] || { echo "Aborted."; exit 1; }
+
+# Optional account customization from the graphical installer.
+MIRA_USER="${MIRA_USER:-mira}"
+MIRA_PASS="${MIRA_PASS:-mira}"
+MIRA_LOCALE="${MIRA_LOCALE:-en_US.UTF-8}"
 
 if [[ "$DISK" == *nvme* || "$DISK" == *mmcblk* ]]; then
   EFI_PART="${DISK}p1"; ROOT_PART="${DISK}p2"
@@ -125,6 +135,21 @@ grub-mkconfig -o /boot/grub/grub.cfg || true
 
 gtk-update-icon-cache -f -t /usr/share/icons/hicolor || true
 CHROOT
+
+echo "==> Applying account/locale choices"
+arch-chroot /mnt /usr/bin/env MU="${MIRA_USER}" MP="${MIRA_PASS}" ML="${MIRA_LOCALE}" \
+  bash -c '
+    set -e
+    echo "${ML} UTF-8" > /etc/locale.gen
+    locale-gen || true
+    echo "LANG=${ML}" > /etc/locale.conf
+    echo "mira:${MP}" | chpasswd
+    if [ "${MU}" != "mira" ] && id mira >/dev/null 2>&1; then
+      usermod -l "${MU}" mira
+      groupmod -n "${MU}" mira
+      usermod -d "/home/${MU}" -m "${MU}"
+    fi
+  ' || echo "Account customization partially failed; default mira/mira remains."
 
 echo "==> Installing bootloader"
 if [[ -d /sys/firmware/efi ]]; then

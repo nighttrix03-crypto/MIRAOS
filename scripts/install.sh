@@ -149,7 +149,7 @@ fi
 
 cat <<DONE
 
-✅ zde installed into: $PREFIX
+OK - zde installed into: $PREFIX
 
 To run now (without systemd):
     $PREFIX/bin/zde-nested

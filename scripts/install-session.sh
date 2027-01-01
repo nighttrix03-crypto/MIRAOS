@@ -38,5 +38,5 @@ find "$PREFIX/share/zde/shell" -type d -name __pycache__ -prune -exec rm -rf {} 
 install -Dm644 "$ROOT/session/wayland-sessions/zde.desktop" \
   /usr/share/wayland-sessions/zde.desktop
 
-echo "✅ ZDE session installed. It will appear in SDDM after you log out."
+echo "OK - ZDE session installed. It will appear in SDDM after you log out."
 echo "   Reminder: full direct login requires the DRM backend."

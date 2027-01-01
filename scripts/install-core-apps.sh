@@ -45,6 +45,8 @@ media|ZDE Media Player|مشغل ZDE|Lecteur ZDE|Reproductor ZDE|AudioVideo;Playe
 viewer|ZDE Image Viewer|عارض الصور ZDE|Visionneuse ZDE|Visor ZDE|Graphics;Viewer;|py
 cleaner|ZDE Cleaner|منظف ZDE|Nettoyeur ZDE|Limpiador ZDE|System;Utility;|py
 booster|Mira Booster|معزز Mira|Boost Mira|Impulsor Mira|System;Utility;Game;|py
+wine|Mira Wine Studio|استوديو Mira Wine|Studio Mira Wine|Estudio Mira Wine|System;Emulator;Wine;|py
+installer|MiraOS Installer|مثبت MiraOS|Installeur MiraOS|Instalador MiraOS|System;Settings;|py
 "
 
 while IFS='|' read -r key name_en name_ar name_fr name_es cats kind; do
@@ -272,6 +274,6 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1 && [[ -f "$THEME_DIR/index.t
   gtk-update-icon-cache -f -t "$THEME_DIR" 2>/dev/null || true
 fi
 
-echo "✅ Installed 10 ZDE apps + Mira Store + Mira AI + Welcome in $BIN_DST."
+echo "OK - Installed 10 ZDE apps + Mira Store + Mira AI + Welcome in $BIN_DST."
 echo "   Icons are in $ICON_DST"
 echo "   They will appear in the Start menu immediately (reopen the menu if it is open)."

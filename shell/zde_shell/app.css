@@ -378,3 +378,71 @@ scrollbar slider:hover { background-color: @subtext; }
   padding: 5px 12px; font-size: 11.5px; font-weight: 700;
 }
 .zde-cc-seg-on { background: alpha(@accent,.2); border-color: alpha(@accent,.5); color: @accent; }
+
+/* ===========================================================================
+   Mira Command Palette (Mod+K)
+   =========================================================================== */
+.zde-palette-window, .zde-palette-window.background {
+  background: transparent;
+  background-color: transparent;
+}
+.zde-palette-card {
+  background-color: alpha(@surface, 0.92);
+  border: 1px solid alpha(@accent, 0.35);
+  border-radius: 22px;
+  padding: 10px;
+  box-shadow: 0 44px 120px rgba(0, 0, 0, 0.65);
+}
+.zde-palette-entry {
+  font-size: 16px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background-color: alpha(@base, 0.55);
+  border: 1px solid @border;
+  margin: 4px 4px 8px 4px;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.zde-palette-entry:focus {
+  border-color: @accent;
+  box-shadow: 0 0 0 3px alpha(@accent, 0.18);
+}
+.zde-palette-list { background: transparent; }
+.zde-palette-list row {
+  border-radius: 13px;
+  margin: 1px 4px;
+  transition: background-color 130ms ease;
+}
+.zde-palette-list row:hover,
+.zde-palette-list row:selected { background-color: alpha(@accent, 0.18); }
+.zde-palette-list .muted { font-size: 11.5px; }
+.zde-palette-hint {
+  font-family: monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: @subtext;
+  background-color: alpha(@base, 0.5);
+  border: 1px solid @border;
+  border-radius: 7px;
+  padding: 2px 8px;
+}
+
+/* ===========================================================================
+   Motion polish: smooth hover/press transitions across shell controls.
+   GTK4 CSS animates transitions (not @keyframes); Revealers handle slides.
+   =========================================================================== */
+.zde-pill button, .zde-icon-btn, .zde-start, .zde-ws,
+.zde-cc-tile, .zde-cc-link, .zde-task, .zde-task-active,
+.zde-accent-btn, .zde-ghost-btn, .primary, .ghost,
+.zde-app-list row, .zde-settings-nav button {
+  transition: background-color 150ms ease, color 150ms ease,
+              border-color 150ms ease, box-shadow 180ms ease,
+              opacity 150ms ease;
+}
+.zde-pill button:active, .zde-icon-btn:active, .zde-ws:active,
+.zde-task:active, .zde-accent-btn:active, .primary:active {
+  opacity: 0.82;
+}
+.zde-task, .zde-task-active { transition: background-color 160ms ease, box-shadow 200ms ease; }
+.zde-cc-tile { transition: background-color 160ms ease, border-color 160ms ease; }
+.zde-cc-tile:hover { border-color: alpha(@accent, 0.45); }
+entry, .entry { transition: border-color 160ms ease, box-shadow 160ms ease; }

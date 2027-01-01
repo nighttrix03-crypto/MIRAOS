@@ -68,6 +68,7 @@ from . import preferences, theme as theme_mod  # noqa: E402
 from .ipc import IpcClient  # noqa: E402
 from .protocol import bootstrap_ready  # noqa: E402
 from .widgets import Launcher, Panel  # noqa: E402
+from .widgets.palette import PaletteWindow  # noqa: E402
 from .settings_app import SettingsWindow  # noqa: E402
 from .background import BackgroundWindow  # noqa: E402
 
@@ -89,6 +90,7 @@ class ZdeApp(Gtk.Application):
         self.ipc: IpcClient | None = None
         self.panel: Panel | None = None
         self.launcher: Launcher | None = None
+        self.palette: PaletteWindow | None = None
         self.settings_window: SettingsWindow | None = None
         self.background_window: BackgroundWindow | None = None
         self.css_provider: Gtk.CssProvider | None = None
@@ -209,6 +211,8 @@ class ZdeApp(Gtk.Application):
                 self.panel.handle_media(str(event.get("action", "")))
         elif name == "toggle_launcher":
             self.toggle_launcher()
+        elif name == "palette":
+            self.toggle_palette()
         elif name == "screenshot":
             path = event.get("path")
             if path:
@@ -230,6 +234,25 @@ class ZdeApp(Gtk.Application):
             self.launcher.hide()
         else:
             self.launcher.show_launcher()
+
+    def toggle_palette(self) -> None:
+        if self.palette is None:
+            self.palette = PaletteWindow(
+                self, on_exec=self.exec_app, on_action=self.palette_action)
+        self.palette.toggle()
+
+    def palette_action(self, action: str) -> None:
+        if action == "lock":
+            self.exec_app(os.path.expanduser("~/.local/bin/zde-lock"))
+        elif action == "screenshot":
+            self.screenshot()
+        elif action == "layout":
+            self.toggle_layout()
+        elif action.startswith("app:"):
+            name = action.split(":", 1)[1]
+            self.exec_app(os.path.expanduser(f"~/.local/bin/{name}"))
+        elif action.startswith("settings:"):
+            self.open_settings(action.split(":", 1)[1])
 
     def exec_app(self, cmd: str) -> None:
         if self.ipc is not None:

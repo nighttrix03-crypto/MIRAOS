@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Mira Wine Studio icon: gradient tile + wine glass / bottle mark. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="wineBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F472B6"/>
+      <stop offset="0.5" stop-color="#BE185D"/>
+      <stop offset="1" stop-color="#4C1D95"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="30" fill="url(#wineBg)"/>
+  <rect x="9.5" y="9.5" width="109" height="109" rx="28.5" fill="none"
+        stroke="#ffffff" stroke-opacity="0.25" stroke-width="2"/>
+  <!-- Wine glass bowl -->
+  <path d="M42 30 h44 l-4 26 a18 18 0 0 1 -36 0 z"
+        fill="#ffffff" fill-opacity="0.95"/>
+  <!-- Wine fill -->
+  <path d="M46 46 h36 l-2.4 10 a14 14 0 0 1 -31.2 0 z" fill="#BE185D"/>
+  <!-- Stem and base -->
+  <path d="M64 74 v18 M50 96 h28" stroke="#ffffff" stroke-width="8"
+        stroke-linecap="round" fill="none"/>
+  <!-- Small bottle/spark accent -->
+  <path d="M92 78 l2.6 6 6 2.6 -6 2.6 -2.6 6 -2.6 -6 -6 -2.6 6 -2.6 z" fill="#FDE68A"/>
+</svg>

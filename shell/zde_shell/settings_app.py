@@ -271,16 +271,34 @@ class SettingsWindow(Gtk.ApplicationWindow):
         gap.connect("value-changed", on_gap)
         r.append(Gtk.Label(label="Gap size")); r.append(gap); r.append(gv)
 
-        d = self.card(body, "Bottom dock height")
+        d = self.card(body, "Dock size & appearance")
         r = self.row(d)
-        dh = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 36, 64, 2)
+        dh = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 40, 56, 1)
         dh.set_value(int(self.prefs.get("dock_height", 46))); dh.set_hexpand(True)
         dv = Gtk.Label(label=str(int(dh.get_value())))
-        dh.connect("value-changed", lambda s: (dv.set_label(str(int(s.get_value()))),
-                                               self.save(dock_height=int(s.get_value()))))
+        def on_dock_height(s):
+            h = int(s.get_value())
+            dv.set_label(str(h)); self.save(dock_height=h)
+            panel = getattr(self.zde, "panel", None)
+            if panel is not None and hasattr(panel, "apply_dock_height"):
+                panel.apply_dock_height(h)
+        dh.connect("value-changed", on_dock_height)
         r.append(Gtk.Label(label="Height")); r.append(dh); r.append(dv)
+
+        r2 = self.row(d)
+        op = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 70, 100, 1)
+        op.set_value(int(self.prefs.get("dock_opacity", 100))); op.set_hexpand(True)
+        ov = Gtk.Label(label=f"{int(op.get_value())}%")
+        def on_opacity(s):
+            v = int(s.get_value()); ov.set_label(f"{v}%")
+            self.save(dock_opacity=v)
+            panel = getattr(self.zde, "panel", None)
+            if panel is not None and hasattr(panel, "apply_dock_opacity"):
+                panel.apply_dock_opacity(v / 100.0)
+        op.connect("value-changed", on_opacity)
+        r2.append(Gtk.Label(label="Opacity")); r2.append(op); r2.append(ov)
         note = Gtk.Label(xalign=0); note.add_css_class("muted")
-        note.set_text("Dock height applies to newly started shells; gaps apply instantly.")
+        note.set_text("Height and opacity apply instantly; gaps apply via the compositor.")
         d.append(note)
 
         # Panel elements: workspaces + layout button (both optional, off by default).
@@ -549,6 +567,52 @@ class SettingsWindow(Gtk.ApplicationWindow):
         dd.connect("notify::selected", on_layout)
         r.append(Gtk.Label(label="XKB layout")); r.append(dd)
 
+        # Lightweight visual keyboard preview (key grid + active layout code).
+        kb_state = {"code": cur}
+        preview = Gtk.DrawingArea()
+        preview.set_content_height(158)
+        preview.add_css_class("card")
+
+        def draw_keyboard(_area, cr, w, h):
+            cr.set_source_rgba(0, 0, 0, 0)
+            cr.paint()
+            rows = [14, 14, 13, 12, 7]
+            gap = 5.0
+            pad = 12.0
+            kh = (h - 2 * pad - gap * (len(rows) - 1)) / len(rows)
+            for ri, count in enumerate(rows):
+                kw = (w - 2 * pad - gap * (count - 1)) / count
+                y = pad + ri * (kh + gap)
+                offset = (ri * kw * 0.35) if ri in (1, 2) else 0
+                for ki in range(count):
+                    x = pad + offset + ki * (kw + gap)
+                    if x + kw > w - pad:
+                        break
+                    cr.set_source_rgba(1, 1, 1, 0.06)
+                    cr.rectangle(x, y, kw, kh)
+                    cr.fill()
+                    cr.set_source_rgba(0.537, 0.706, 0.980, 0.55)
+                    cr.set_line_width(1)
+                    cr.rectangle(x, y, kw, kh)
+                    cr.stroke()
+            # Layout badge.
+            cr.set_source_rgba(0.02, 0.12, 0.25, 0.82)
+            cr.rectangle(w / 2 - 52, h / 2 - 20, 104, 40)
+            cr.fill()
+            cr.set_source_rgb(0.22, 0.78, 0.98)
+            cr.set_font_size(22)
+            ext = cr.text_extents(kb_state["code"].upper())
+            cr.move_to(w / 2 - ext.width / 2, h / 2 + 8)
+            cr.show_text(kb_state["code"].upper())
+
+        preview.set_draw_func(draw_keyboard)
+        c.append(preview)
+        def on_layout_preview(d, _):
+            code = layouts[d.get_selected()]
+            kb_state["code"] = code
+            preview.queue_draw()
+        dd.connect("notify::selected", on_layout_preview)
+
         speed = self.card(body, "Cursor / repeat")
         r = self.row(speed)
         note = Gtk.Label(xalign=0); note.add_css_class("muted")
@@ -562,6 +626,8 @@ class SettingsWindow(Gtk.ApplicationWindow):
         c = self.card(body, "Window management")
         rows = [
             ("Super + Return", "Open terminal"), ("Super + D", "Start menu / launcher"),
+            ("Super + K", "Mira Command Palette"), ("Super + A", "Mira AI assistant"),
+            ("Super + L", "Lock screen"),
             ("Super + Space", "Toggle Tiling / Floating"), ("Super + Q", "Close window"),
             ("Super + 1..5", "Switch workspace"), ("Print / Super+Shift+S", "Screenshot"),
             ("XF86Audio*", "Volume / mute"), ("Super + Shift + Esc", "Quit session"),

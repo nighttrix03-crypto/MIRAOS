@@ -637,7 +637,7 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
 
             def done():
                 set_busy(False, "Installed" if ok else "Failed")
-                status.set_text(("✓ " if ok else "✗ ") + f"{app['name']}: {msg[-140:]}")
+                status.set_text(("OK: " if ok else "FAIL: ") + f"{app['name']}: {msg[-140:]}")
                 append_output(msg.strip() or ("Done." if ok else "Failed."))
                 refresh()
                 return False
