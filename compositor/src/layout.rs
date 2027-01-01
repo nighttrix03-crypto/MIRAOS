@@ -1,8 +1,9 @@
-//! محرك التخطيط: tiling (Master-Stack) و floating، مع دعم ملء الشاشة.
+//! Layout engine: tiling (Master-Stack) and floating, with fullscreen support.
 //!
-//! كل الدوال هنا تعمل على هياكل موجودة في الذاكرة فقط؛ لا إدخال/إخراج ولا
-//! عمليات خلفية، تماشياً مع هدف "صفر تجميد". تُستدعى فقط عند تغيّر حقيقي
-//! (خريطة نافذة، إزالتها، تبديل مساحة/وضع، ملء شاشة) وليس في حلقة رسم مستمرة.
+//! Every function here operates only on in-memory structures; there is no I/O and
+//! no background work, in line with the "zero freeze" goal. They are called only on
+//! a real change (window map, removal, workspace/mode switch, fullscreen), not in a
+//! continuous render loop.
 
 use std::collections::HashMap;
 
@@ -15,10 +16,10 @@ use smithay::{
 
 use crate::state::{LayoutMode, PANEL_HEIGHT, WINDOW_MARGIN};
 
-/// فجوة بين النوافذ (بكسل منطقي).
+/// Gap between windows (logical pixels).
 pub const WINDOW_GAP: i32 = 6;
 
-/// المساحة القابلة للاستخدام بعد حجز الشريط العلوي والهوامش.
+/// Usable area after reserving the top bar and margins.
 pub fn workspace_usable_area(
     space: &Space<Window>,
     output: &Output,
@@ -27,7 +28,7 @@ pub fn workspace_usable_area(
         .output_geometry(output)
         .unwrap_or_else(|| Rectangle::from_size((1280, 800).into()));
 
-    // الشريط الآن سفلي عائم: نحجز هامشاً علوياً للنوافذ، وشريطاً + فجوة في الأسفل.
+    // The bar is now a floating bottom bar: reserve a top margin for windows, and a bar + gap at the bottom.
     let bottom_reserve = PANEL_HEIGHT + 10;
     let x = geo.loc.x + WINDOW_MARGIN;
     let y = geo.loc.y + WINDOW_MARGIN;
@@ -37,11 +38,11 @@ pub fn workspace_usable_area(
     Rectangle::new((x, y).into(), (w, h).into())
 }
 
-/// يحسب هندسة كل نافذة في مساحة العمل الحالية ويطبّقها (configure + position).
+/// Compute the geometry of every window in the current workspace and apply it (configure + position).
 ///
-/// - `windows`: نوافذ مساحة العمل النشطة بالترتيب (النافذة النشطة في النهاية).
-/// - `fullscreen`: نافذة ملء الشاشة إن وُجدت؛ عندها تأخذ كامل خرج الشاشة وحدها.
-/// - `floating_geos`: مواضع النوافذ الحرة محفوظة بين عمليات إعادة التخطيط.
+/// - `windows`: windows of the active workspace in order (the active window last).
+/// - `fullscreen`: the fullscreen window if any; it then takes the entire output alone.
+/// - `floating_geos`: positions of floating windows, preserved across relayouts.
 #[allow(clippy::too_many_arguments)]
 pub fn apply_layout(
     space: &mut Space<Window>,
@@ -58,7 +59,7 @@ pub fn apply_layout(
         .output_geometry(output)
         .unwrap_or_else(|| Rectangle::from_size(usable.size));
 
-    // ملء الشاشة له الأولوية المطلقة.
+    // Fullscreen has absolute priority.
     if let Some(fs) = fullscreen {
         configure_and_place(space, fs, output_geo, true);
         return;
@@ -74,7 +75,7 @@ pub fn apply_layout(
                 .entry(window.clone())
                 .or_insert_with(|| default_floating_geo(usable, index));
             let mut g = *geo;
-            // إبقاء النافذة داخل المنطقة القابلة للاستخدام بعد تغيير المقاس.
+            // Keep the window inside the usable area after a resize.
             g.size.w = g.size.w.min(usable.size.w).max(200);
             g.size.h = g.size.h.min(usable.size.h).max(140);
             let max_x = (usable.loc.x + usable.size.w - g.size.w).max(usable.loc.x);
@@ -87,13 +88,13 @@ pub fn apply_layout(
         return;
     }
 
-    // Tiling: نافذة واحدة تملأ المساحة.
+    // Tiling: a single window fills the area.
     if windows.len() == 1 {
         configure_and_place(space, &windows[0], usable, false);
         return;
     }
 
-    // Master-Stack: الأولى رئيسية على اليسار، والباقي مكدّسة عمودياً يميناً.
+    // Master-Stack: the first is the master on the left, the rest are stacked vertically on the right.
     let gap = gap.clamp(0, 64);
     let ratio = split_ratio.clamp(0.25, 0.75);
     let master_w = ((usable.size.w as f32 - gap as f32) * ratio).round() as i32;
@@ -117,10 +118,10 @@ pub fn apply_layout(
     }
 }
 
-/// يرسل configure بالحجم المطلوب ثم يعيّن موقع النافذة في الـ Space.
+/// Send a configure with the requested size, then set the window's position in the Space.
 ///
-/// لا نصفّر مجموعة الحالات (states) حتى لا نفقد حالة Activated؛ نعدّل فقط
-/// حالة Fullscreen.
+/// We do not reset the state set so we do not lose the Activated state; we only
+/// modify the Fullscreen state.
 fn configure_and_place(
     space: &mut Space<Window>,
     window: &Window,
@@ -137,14 +138,14 @@ fn configure_and_place(
             state.size = Some(geo.size);
             state.bounds = Some(geo.size);
         });
-        // يرسل فقط إذا كان هناك تغيير فعلي (أو أول configure).
+        // Send only when there is an actual change (or the first configure).
         let _ = toplevel.send_pending_configure();
     }
-    // map_element آمن للاستدعاء المتكرر: يستبدل الإدخال القديم لنفس النافذة.
+    // map_element is safe to call repeatedly: it replaces the old entry for the same window.
     space.map_element(window.clone(), geo.loc, false);
 }
 
-/// هندسة افتراضية للنوافذ الحرة: 3/5 المساحة مع إزاحة متدرجة حسب الترتيب.
+/// Default geometry for floating windows: 3/5 of the area with a stepped offset by order.
 fn default_floating_geo(
     usable: Rectangle<i32, Logical>,
     index: usize,

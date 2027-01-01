@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# نقطة دخول جلسة ZDE من مدير العرض (SDDM/GDM) على VT مستقل.
+# Entry point for the ZDE session from a display manager (SDDM/GDM) on a dedicated VT.
 #
-# ملاحظة مهمة: الجلسة المباشرة على KMS/DRM تتطلب خلفية DRM في المُركّب
-# (compositor/src/backend/drm.rs — خارطة الطريق). حتى اكتمالها، البناء
-# الافتراضي هو خلفية winit المتداخلة التي تحتاج سطح Wayland/X11 مضيفاً،
-# لذا فإن هذا الملف يُثبَّت كبنية جاهزة لكن الدخول من SDDM لن يكتمل قبل DRM.
+# Important note: a direct KMS/DRM session requires a DRM backend in the compositor
+# (compositor/src/backend/drm.rs — on the roadmap). Until it is complete, the default
+# build is the nested winit backend, which needs a host Wayland/X11 surface, so this
+# file is installed as a ready structure but SDDM login will not complete before DRM.
 set -u
 
 export XDG_CURRENT_DESKTOP=ZDE
@@ -15,7 +15,7 @@ export ZDE_WAYLAND_NAME="${ZDE_WAYLAND_NAME:-wayland-0}"
 export ZDE_IPC_SOCKET="${ZDE_IPC_SOCKET:-$XDG_RUNTIME_DIR/zde/ipc.sock}"
 export GSK_RENDERER="${GSK_RENDERER:-gl}"
 
-# عند توفر بناء DRM مستقل يُفضَّل؛ وإلا نستخدم المُركّب الافتراضي.
+# Prefer a standalone DRM build when available; otherwise use the default compositor.
 if [[ -n "${ZDE_COMPOSITOR:-}" ]]; then
   COMP_BIN="$ZDE_COMPOSITOR"
 elif command -v zde-compositor-drm >/dev/null 2>&1; then
@@ -24,7 +24,7 @@ else
   COMP_BIN="$(command -v zde-compositor)"
 fi
 
-# موقع حزمة الشل (نظامي أو مستخدم).
+# Location of the shell package (system-wide or user).
 for candidate in \
   "/usr/local/share/zde/shell" \
   "/usr/share/zde/shell" \

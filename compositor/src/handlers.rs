@@ -52,7 +52,7 @@ impl CompositorHandler for ZdeState {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
-        // أي commit يُطلب إعادة رسم واحدة فقط (دون حلقة مستمرة)
+        // Any commit requests exactly one redraw (no continuous loop)
         self.request_redraw();
 
         if !is_sync_subsurface(surface) {
@@ -164,8 +164,8 @@ impl XdgShellHandler for ZdeState {
 
         let window = Window::new_wayland_window(surface);
         if is_fallback_panel {
-            // مسار احتياطي Standalone حين لا تتوفر gtk4-layer-shell.
-            // يبقى خارج workspace_windows فلا يطاله تخطيط النوافذ.
+            // Standalone fallback path when gtk4-layer-shell is unavailable.
+            // It stays outside workspace_windows so window layout never affects it.
             self.space.map_element(window, output_geo.loc, false);
         } else {
             self.space
@@ -173,7 +173,7 @@ impl XdgShellHandler for ZdeState {
             self.workspace_windows[self.active_workspace].push(window.clone());
             self.register_window(&window);
             self.focus_window(&window);
-            // تطبيق التخطيط (tiling/floating) على النافذة الجديدة فوراً.
+            // Apply the layout (tiling/floating) to the new window immediately.
             self.relayout_active();
         }
         self.request_redraw();
@@ -203,8 +203,8 @@ impl XdgShellHandler for ZdeState {
     fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {}
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
-        // تُزال النافذة من space و workspace_windows حتى لا تبقى نسخة ميتة
-        // تُعتبر النافذة النشطة أو تدخل في حسابات التخطيط.
+        // Remove the window from space and workspace_windows so no dead copy remains
+        // that could be treated as the active window or enter layout calculations.
         let target = self.find_window_for_surface(surface.wl_surface());
         if let Some(window) = target {
             self.remove_window(&window);
@@ -230,7 +230,7 @@ impl XdgShellHandler for ZdeState {
     }
 
     fn title_changed(&mut self, surface: ToplevelSurface) {
-        // حدّث عنوان الشريط فقط إذا كانت النافذة هي النشطة حالياً.
+        // Update the bar title only if this window is the currently active one.
         let active = self.active_window();
         let is_active = active
             .as_ref()
@@ -302,11 +302,11 @@ impl WlrLayerShellHandler for ZdeState {
             .and_then(Output::from_resource)
             .or_else(|| self.space.outputs().next().cloned())
             .expect("no output for layer surface");
-        // احفظ سطح Wayland قبل نقل ملكية surface إلى خريطة الطبقات.
+        // Save the Wayland surface before moving ownership of the surface into the layer map.
         let layer_wl_surface = surface.wl_surface().clone();
         let _ = layer_map_for_output(&output).map_layer(&DesktopLayerSurface::new(surface, namespace));
 
-        // قائمة ابدأ (OVERLAY) يجب أن تستقبل الكتابة فور فتحها.
+        // The Start menu (OVERLAY) must receive keyboard input as soon as it opens.
         if layer == Layer::Overlay {
             if let Some(keyboard) = self.seat.get_keyboard() {
                 keyboard.set_focus(
@@ -349,7 +349,7 @@ impl SeatHandler for ZdeState {
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let client = focused.and_then(|s| self.display_handle.get_client(s.id()).ok());
         set_data_device_focus(&self.display_handle, seat, client);
-        // لا نُصدر focus هنا لتجنّب الإرسال المزدوج؛ focus_window emits عند الحاجة
+        // We do not emit focus here to avoid duplicate sends; focus_window emits when needed
     }
 }
 
@@ -368,7 +368,7 @@ impl ServerDndGrabHandler for ZdeState {}
 
 impl OutputHandler for ZdeState {}
 
-// Smithay 0.7.1 يستخدم ماكروز تفويض فردية لكل بروتوكول
+// Smithay 0.7.1 uses individual delegation macros for each protocol
 smithay::delegate_compositor!(ZdeState);
 smithay::delegate_shm!(ZdeState);
 smithay::delegate_xdg_shell!(ZdeState);

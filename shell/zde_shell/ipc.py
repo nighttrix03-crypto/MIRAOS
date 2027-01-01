@@ -1,4 +1,4 @@
-"""عميل UDS غير حاجز على حلقة GLib الرئيسية، مع إعادة اتصال بـ backoff محدود."""
+"""Non-blocking UDS client on the GLib main loop, with bounded-backoff reconnects."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ class IpcClient:
         payload: dict = {"cmd": cmd}
         if arg is not None:
             payload["arg"] = arg
-        # طابور محدود: لا تراكم ولا حجب
+        # Bounded queue: no unbounded growth and no blocking
         if len(self._out_queue) >= 64:
             return False
         self._out_queue.append(encode(KIND_COMMAND, payload))

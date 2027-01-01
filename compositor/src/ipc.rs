@@ -83,8 +83,8 @@ pub fn init_ipc(
                             .insert_source(
                                 Generic::new(client, Interest::READ, Mode::Level),
                                 |_, client, state| {
-                                    // SAFETY: لا يُسقَط الـ UnixStream (الملف المفتوح) أبداً؛
-                                    // نقرأ ونعدّل المخزن المؤقت فقط، لذا يبقى واصف calloop صالحاً.
+                                    // SAFETY: the UnixStream (the open file) is never dropped;
+                                    // we only read and mutate the buffer, so the calloop handle stays valid.
                                     let client = unsafe { client.get_mut() };
                                     let mut tmp = [0u8; 4096];
                                     loop {

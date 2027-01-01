@@ -28,9 +28,9 @@ def build_notes(win: Gtk.ApplicationWindow, _app) -> None:
     win.set_child(box)
 
     head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-    title = Gtk.Label(label=" مفكرة ZDE")
+    title = Gtk.Label(label=" ZDE Notes")
     title.add_css_class("h1"); title.set_hexpand(True); title.set_xalign(0)
-    status = Gtk.Label(label="يُحفظ تلقائياً")
+    status = Gtk.Label(label="Autosaved")
     status.add_css_class("muted")
     head.append(title); head.append(status)
     box.append(head)
@@ -40,7 +40,7 @@ def build_notes(win: Gtk.ApplicationWindow, _app) -> None:
     view.set_left_margin(10); view.set_right_margin(10)
     view.set_top_margin(8); view.set_bottom_margin(8)
     buf = view.get_buffer()
-    buf.set_text(note_file.read_text("utf-8") if note_file.exists() else "# ملاحظاتي\n\n")
+    buf.set_text(note_file.read_text("utf-8") if note_file.exists() else "# My Notes\n\n")
     scroll = Gtk.ScrolledWindow(); scroll.set_vexpand(True); scroll.set_child(view)
     frame = Gtk.Frame(); frame.set_child(scroll); frame.add_css_class("card")
     box.append(frame)
@@ -53,11 +53,11 @@ def build_notes(win: Gtk.ApplicationWindow, _app) -> None:
         tmp = note_file.with_suffix(".md.tmp")
         tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, note_file)
-        status.set_label("تم الحفظ ")
+        status.set_label("Saved ")
         return False
 
     def schedule(*_a):
-        status.set_label("جارٍ الحفظ…")
+        status.set_label("Saving…")
         if timer["id"]:
             GLib.source_remove(timer["id"])
         timer["id"] = GLib.timeout_add(700, save_now)
@@ -132,16 +132,16 @@ def evaluate(expr: str) -> str:
     safe = expr.replace("×", "*").replace("÷", "/").replace("−", "-").replace("^", "**")
     allowed = set("0123456789+-*/%.() ")
     if any(ch not in allowed for ch in safe):
-        return "خطأ"
+        return "Error"
     try:
-        result = eval(safe, {"__builtins__": {}}, {})  # noqa: S307 - أحرف محصورة
+        result = eval(safe, {"__builtins__": {}}, {})  # noqa: S307 - restricted characters
         if isinstance(result, float):
             if result.is_integer():
                 return str(int(result))
             return f"{result:.8g}"
         return str(result)
     except Exception:
-        return "خطأ"
+        return "Error"
 
 
 # -------------------------------- Monitor ----------------------------------- #
@@ -171,7 +171,7 @@ def build_monitor(win: Gtk.ApplicationWindow, _app) -> None:
     box.set_margin_start(14); box.set_margin_end(14)
     win.set_child(box)
 
-    title = Gtk.Label(label=" مراقب النظام")
+    title = Gtk.Label(label=" System Monitor")
     title.add_css_class("h1"); title.set_xalign(0)
     box.append(title)
 
@@ -185,7 +185,7 @@ def build_monitor(win: Gtk.ApplicationWindow, _app) -> None:
         cards.append(lbl)
     box.append(cards)
 
-    # أشرطة ملونة + رسم بياني حي (آخر 40 عينة).
+    # Colored bars + live graph (last 40 samples).
     meters = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
     cpu_bar = Gtk.ProgressBar(); cpu_bar.set_show_text(True); cpu_bar.set_text("CPU")
     ram_bar = Gtk.ProgressBar(); ram_bar.set_show_text(True); ram_bar.set_text("RAM")
@@ -227,14 +227,14 @@ def build_monitor(win: Gtk.ApplicationWindow, _app) -> None:
     box.append(graph)
 
     row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-    h = Gtk.Label(label="العمليات (الأعلى ذاكرة)")
+    h = Gtk.Label(label="Processes (top memory)")
     h.add_css_class("card-title"); h.set_hexpand(True); h.set_xalign(0)
     row.append(h)
     box.append(row)
 
     store = Gtk.ListStore(int, str, float)  # pid, name, rss_mb
     view = Gtk.TreeView(model=store)
-    for i, name in enumerate(("PID", "العملية", "RAM MiB")):
+    for i, name in enumerate(("PID", "Process", "RAM MiB")):
         rend = Gtk.CellRendererText()
         col = Gtk.TreeViewColumn(name, rend, text=i)
         view.append_column(col)
@@ -243,7 +243,7 @@ def build_monitor(win: Gtk.ApplicationWindow, _app) -> None:
     frame = Gtk.Frame(); frame.set_child(scroll); frame.add_css_class("card")
     box.append(frame)
 
-    kill_btn = Gtk.Button(label="إنهاء العملية المحددة")
+    kill_btn = Gtk.Button(label="End Selected Process")
     kill_btn.add_css_class("danger")
     box.append(kill_btn)
 
@@ -274,8 +274,8 @@ def build_monitor(win: Gtk.ApplicationWindow, _app) -> None:
         cpu = 100.0 * (1 - d_idle / d_total) if d_total else 0.0
         mt, mu = _mem()
         ram_frac = (mu / mt) if mt else 0.0
-        cpu_lbl.set_label(f"المعالج\n{cpu:4.1f}%")
-        ram_lbl.set_label(f"الذاكرة\n{mu/1024:.0f} / {mt/1024:.0f} MiB")
+        cpu_lbl.set_label(f"CPU\n{cpu:4.1f}%")
+        ram_lbl.set_label(f"Memory\n{mu/1024:.0f} / {mt/1024:.0f} MiB")
         cpu_bar.set_fraction(cpu / 100.0)
         cpu_bar.set_text(f"CPU {cpu:.0f}%")
         ram_bar.set_fraction(ram_frac)
@@ -284,12 +284,12 @@ def build_monitor(win: Gtk.ApplicationWindow, _app) -> None:
         hist["ram"] = (hist["ram"] + [ram_frac])[-40:]
         graph.queue_draw()
         # ZRAM
-        ztxt = "غير مفعّل"
+        ztxt = "Off"
         try:
             sw = Path("/proc/swaps").read_text().splitlines()[1:]
             z = [ln for ln in sw if "zram" in ln]
             if z:
-                ztxt = f"{len(z)} جهاز"
+                ztxt = f"{len(z)} device(s)"
         except OSError:
             pass
         zram_lbl.set_label(f"ZRAM\n{ztxt}")
@@ -323,7 +323,7 @@ def build_drivers(win: Gtk.ApplicationWindow, _app) -> None:
     box.set_margin_top(14); box.set_margin_bottom(14)
     box.set_margin_start(14); box.set_margin_end(14)
     win.set_child(box)
-    box.append(_h(" مدير العتاد والتعريفات"))
+    box.append(_h(" Hardware & Drivers Manager"))
 
     info = Gtk.Label(xalign=0); info.set_wrap(True)
     info.add_css_class("card")
@@ -347,20 +347,20 @@ def build_drivers(win: Gtk.ApplicationWindow, _app) -> None:
             if "Audio" in head:
                 suggestions += ["alsa-sof-firmware", "pipewire", "wireplumber"]
     if not lines:
-        lines = ["تعذّر تشغيل lspci. ثبّت pciutils: sudo dnf install pciutils"]
+        lines = ["Could not run lspci. Install pciutils: sudo dnf install pciutils"]
     info.set_text("\n".join(lines[:12]))
 
     sug = sorted(set(suggestions))
     card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
     card.add_css_class("card")
     lbl = Gtk.Label(xalign=0)
-    lbl.set_markup("<b>الحزم المقترحة</b>")
+    lbl.set_markup("<b>Suggested Packages</b>")
     card.append(lbl)
     val = Gtk.Label(xalign=0); val.set_wrap(True)
-    val.set_text(" ".join(sug) if sug else "لا اقتراحات إضافية — التعريفات الأساسية موجودة.")
+    val.set_text(" ".join(sug) if sug else "No additional suggestions — the base drivers are present.")
     card.append(val)
     if sug:
-        btn = Gtk.Button(label="تثبيت المقترحات عبر DNF في طرفية foot")
+        btn = Gtk.Button(label="Install suggestions via DNF in a foot terminal")
         btn.add_css_class("primary")
         pkgs = " ".join(sug)
         btn.connect("clicked", lambda _b: run_foot(f"sudo dnf install -y {pkgs}"))
@@ -374,7 +374,7 @@ def build_cleaner(win: Gtk.ApplicationWindow, _app) -> None:
     box.set_margin_top(14); box.set_margin_bottom(14)
     box.set_margin_start(14); box.set_margin_end(14)
     win.set_child(box)
-    box.append(_h(" منظف النظام"))
+    box.append(_h(" System Cleaner"))
 
     def dir_size(path: Path) -> int:
         total = 0
@@ -390,39 +390,39 @@ def build_cleaner(win: Gtk.ApplicationWindow, _app) -> None:
     thumb = cache / "thumbnails"
     size_lbl = Gtk.Label(xalign=0)
     size_lbl.add_css_class("card")
-    size_lbl.set_text(f"كاش الصور المصغرة: {dir_size(thumb)/1e6:.1f} MB\n"
-                      f"مجلد الكاش الكلي: {dir_size(cache)/1e6:.0f} MB")
+    size_lbl.set_text(f"Thumbnail cache: {dir_size(thumb)/1e6:.1f} MB\n"
+                      f"Total cache folder: {dir_size(cache)/1e6:.0f} MB")
     box.append(size_lbl)
 
     def clean_user(_b):
         for target in (thumb, cache / "zde"):
             shutil.rmtree(target, ignore_errors=True)
-        size_lbl.set_text("تم تنظيف الكاش الآمن ")
+        size_lbl.set_text("Safe cache cleaned ")
 
-    b1 = Gtk.Button(label="تنظيف الكاش الآمن للمستخدم")
+    b1 = Gtk.Button(label="Clean Safe User Cache")
     b1.add_css_class("primary"); b1.connect("clicked", clean_user)
     box.append(b1)
 
-    b2 = Gtk.Button(label="تنظيف كاش DNF (sudo في foot)")
+    b2 = Gtk.Button(label="Clean DNF cache (sudo in foot)")
     b2.add_css_class("ghost")
     b2.connect("clicked", lambda _b: run_foot("sudo dnf clean all && sudo dnf makecache"))
     box.append(b2)
 
-    b3 = Gtk.Button(label="إفراغ سلة المهملات")
+    b3 = Gtk.Button(label="Empty Trash")
     b3.add_css_class("ghost")
     trash = Path.home() / ".local/share/Trash"
     b3.connect("clicked", lambda _b: shutil.rmtree(trash / "files", ignore_errors=True)
                or shutil.rmtree(trash / "info", ignore_errors=True))
     box.append(b3)
 
-    b4 = Gtk.Button(label="تحرير ذاكرة الصفحات (drop caches — sudo)")
+    b4 = Gtk.Button(label="Release page cache memory (drop caches — sudo)")
     b4.add_css_class("danger")
     b4.connect("clicked", lambda _b: run_foot("sudo sync && echo 3 | sudo tee /proc/sys/vm/drop_caches"))
     box.append(b4)
 
     note = Gtk.Label(xalign=0); note.set_wrap(True)
     note.add_css_class("muted")
-    note.set_text("لا تُحذف ملفاتك الشخصية. أوامر النظام تظهر لك قبل التنفيذ في طرفية foot.")
+    note.set_text("Your personal files are never deleted. System commands are shown to you before running in a foot terminal.")
     box.append(note)
 
 

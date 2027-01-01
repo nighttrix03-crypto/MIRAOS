@@ -1,13 +1,14 @@
-"""نظام لغات خفيف لـ ZDE.
+"""Lightweight language system for ZDE.
 
-- الإنجليزية هي اللغة الافتراضية النظيفة.
-- قائمة 100+ لغة عالمية مع اللغة المحلية واسمها الإنجليزي واتجاه الكتابة.
-- تُحمَّل الترجمات من ملفات JSON في ``locales/<code>.json`` عند توفرها،
-  وإلا يُرجع المفتاح الإنجليزي (fallback آمن).
-- العربية والعبرية والفارسية والأردية RTL تلقائياً.
+- English is the clean default language.
+- A list of 100+ world languages with the native name, English name, and text direction.
+- Translations are loaded from JSON files in ``locales/<code>.json`` when available;
+  otherwise the English key is returned (safe fallback).
+- Arabic, Hebrew, Persian, and Urdu are automatically RTL.
 
-ملاحظة: الترجمة الكاملة لكل سلسلة في 100 لغة عمل مجتمعي؛ البنية هنا جاهزة
-وتعمل فوراً، وأي ملف JSON لغة يُضاف يُفعَّل دون تعديل الكود.
+Note: fully translating every string into 100 languages is community work; the
+structure here is ready and works immediately, and any language JSON file added
+is activated without code changes.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import json
 import os
 from pathlib import Path
 
-# (code, الاسم المحلي, الاسم الإنجليزي)
+# (code, native name, English name)
 LANGUAGES: list[tuple[str, str, str]] = [
     ("en", "English", "English"), ("ar", "العربية", "Arabic"),
     ("fr", "Français", "French"), ("es", "Español", "Spanish"),
@@ -63,7 +64,7 @@ LANGUAGES: list[tuple[str, str, str]] = [
 
 RTL_LANGUAGES = {"ar", "he", "fa", "ur", "ps", "sd", "ckb", "dv", "yi"}
 
-# ترجمات أساسية جاهزة (تُمدَّد بملفات JSON). الإنجليزية هي المفتاح الافتراضي.
+# Built-in base translations (extended via JSON files). English is the default key.
 _STRINGS: dict[str, dict[str, str]] = {
     "ar": {
         "Settings": "الإعدادات", "Appearance": "المظهر", "Desktop & Dock": "سطح المكتب والشريط",

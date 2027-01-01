@@ -1,6 +1,7 @@
-"""أساس مشترك لتطبيقات ZDE: تحميل الثيم النشط ونافذة موحدة ودورة حياة.
+"""Shared foundation for ZDE apps: active-theme loading, a unified window, and lifecycle.
 
-كل تطبيق عملية مستقلة تفتح عند الطلب وتخرج تماماً عند الإغلاق (لا خدمات خلفية).
+Each app is a standalone process opened on demand and exits completely on close
+(no background services).
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ def settings() -> dict:
 
 
 def shell_pkg_dir() -> Path | None:
-    """يحدد مجلد حزمة الشل (في التثبيت أو شجرة المصدر) لاستعارة الثيمات و app.css."""
+    """Locate the shell package directory (installed or source tree) to reuse themes and app.css."""
     candidates = [
         Path.home() / ".local/share/zde/shell/zde_shell",
         Path("/usr/local/share/zde/shell/zde_shell"),
@@ -91,7 +92,7 @@ def build_css(theme_id: str) -> bytes:
 
 
 def launch(key: str, title: str, width: int, height: int, build) -> int:
-    """ينشئ تطبيق GTK4 واحداً ويشغّل build(window, app)."""
+    """Create a single GTK4 application and run build(window, app)."""
     prefs = settings()
     theme_id = str(prefs.get("theme", "catppuccin-mocha"))
 
@@ -120,22 +121,22 @@ def launch(key: str, title: str, width: int, height: int, build) -> int:
                     display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
                 )
             build(win, self)
-            # إغلاق النافذة ينهي العملية بالكامل (لا خدمات خلفية).
+            # Closing the window terminates the whole process (no background services).
             win.connect("close-request", lambda *_a: (self.quit(), False)[1])
             win.present()
             self.win = win
 
-    # لا نمرّر sys.argv كاملاً: مفتاح التطبيق (calc/…) ليس ملفاً لفتحه،
-    # وGApplication سيعتبره وسيطاً ملفياً ويرفضه.
+    # Do not pass full sys.argv: the app key (calc/…) is not a file to open,
+    # and GApplication would treat it as a file argument and reject it.
     return _App().run([sys.argv[0]])
 
 
 def run_foot(command: str) -> None:
-    """يشغّل أمراً تفاعلياً في طرفية foot تُغلق بعد الانتهاء."""
+    """Run an interactive command in a foot terminal that closes after completion."""
     import shlex
     import subprocess
 
-    inner = f"{command}; echo; echo ' انتهى'; sleep 2"
+    inner = f"{command}; echo; echo ' Done'; sleep 2"
     line = "foot -e sh -c " + shlex.quote(inner)
     subprocess.Popen(["/bin/sh", "-c", line], stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

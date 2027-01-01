@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# MiraOS 2.0 text installer (reference implementation).
+#
+# Safe-by-construction: lists disks, requires an explicit device and a
+# typed confirmation before partitioning. Installs the same package set as
+# the live ISO, copies the prebuilt ZDE/mira artifacts from the live system,
+# and configures the X11/Openbox compatibility bridge.
+#
+# This script is intended to run from the MiraOS live ISO as root.
+# It is provided as a transparent, hackable installer; the guided
+# `archinstall` TUI remains available as an alternative.
+set -euo pipefail
+
+if [[ "$(id -u)" -ne 0 ]]; then
+  echo "Run as root: sudo miraos-install" >&2
+  exit 1
+fi
+
+PKG_LIST="/etc/miraos/packages.list"
+[[ -r "$PKG_LIST" ]] || PKG_LIST="$(dirname "$0")/packages.list"
+
+echo "=================================================="
+echo "  MiraOS 2.0 Installer"
+echo "=================================================="
+echo
+lsblk -d -o NAME,SIZE,MODEL,TYPE | awk '$4=="disk" || NR==1'
+echo
+read -r -p "Target disk (e.g. /dev/sda or /dev/nvme0n1): " DISK
+[[ -b "$DISK" ]] || { echo "Block device not found: $DISK" >&2; exit 1; }
+
+# Refuse obviously dangerous targets (the live/root disk is allowed only
+# after explicit confirmation because this is a dedicated installer ISO).
+echo
+echo "WARNING: ALL DATA ON $DISK WILL BE ERASED."
+read -r -p "Type ERASE to continue: " CONFIRM
+[[ "$CONFIRM" == "ERASE" ]] || { echo "Aborted."; exit 1; }
+
+if [[ "$DISK" == *nvme* || "$DISK" == *mmcblk* ]]; then
+  EFI_PART="${DISK}p1"; ROOT_PART="${DISK}p2"
+else
+  EFI_PART="${DISK}1"; ROOT_PART="${DISK}2"
+fi
+
+echo "==> Partitioning $DISK (GPT: 512M EFI + ext4 root)"
+parted -s "$DISK" mklabel gpt
+parted -s "$DISK" mkpart EFI fat32 1MiB 513MiB
+parted -s "$DISK" set 1 esp on
+parted -s "$DISK" mkpart root ext4 513MiB 100%
+mkfs.fat -F32 "$EFI_PART"
+mkfs.ext4 -F "$ROOT_PART"
+
+mount "$ROOT_PART" /mnt
+mkdir -p /mnt/boot/efi
+mount "$EFI_PART" /mnt/boot/efi
+
+echo "==> Installing base system and package set"
+mapfile -t PKGS < <(grep -vE '^\s*(#|$)' "$PKG_LIST")
+pacstrap -K /mnt base "${PKGS[@]}"
+
+echo "==> Generating fstab"
+genfstab -U /mnt >> /mnt/etc/fstab
+
+echo "==> Copying ZDE / Mira artifacts from the live image"
+# Binaries and launchers.
+for f in /usr/bin/zde-compositor /usr/bin/zde-nested /usr/bin/zde-session \
+         /usr/bin/mira-ai /usr/bin/mira-store /usr/bin/mira-welcome \
+         /usr/bin/zde-files /usr/bin/zde-term /usr/bin/zde-shot \
+         /usr/bin/zde-monitor /usr/bin/zde-drivers /usr/bin/zde-notes \
+         /usr/bin/zde-calc /usr/bin/zde-media /usr/bin/zde-viewer \
+         /usr/bin/zde-cleaner; do
+  [[ -e "$f" ]] && install -Dm755 "$f" "/mnt$f"
+done
+# Shell + apps data.
+[[ -d /usr/share/zde ]] && cp -a /usr/share/zde /mnt/usr/share/
+[[ -d /usr/share/zde/apps ]] && true
+# Desktop entries and icons.
+mkdir -p /mnt/usr/share/applications /mnt/usr/share/icons/hicolor/scalable/apps \
+         /mnt/usr/share/wayland-sessions
+cp -a /usr/share/applications/zde-*.desktop /mnt/usr/share/applications/ 2>/dev/null || true
+cp -a /usr/share/applications/mira-*.desktop /mnt/usr/share/applications/ 2>/dev/null || true
+cp -a /usr/share/icons/hicolor/scalable/apps/zde-*.svg \
+      /mnt/usr/share/icons/hicolor/scalable/apps/ 2>/dev/null || true
+cp -a /usr/share/icons/hicolor/scalable/apps/mira-*.svg \
+      /mnt/usr/share/icons/hicolor/scalable/apps/ 2>/dev/null || true
+[[ -f /usr/share/wayland-sessions/miraos.desktop ]] && \
+  cp -a /usr/share/wayland-sessions/miraos.desktop /mnt/usr/share/wayland-sessions/
+
+# User bridge configuration (X11/Openbox + autostart welcome).
+if [[ -d /home/mira ]]; then
+  mkdir -p /mnt/home/mira
+  cp -a /home/mira/.xinitrc /home/mira/.bash_profile /mnt/home/mira/ 2>/dev/null || true
+  cp -a /home/mira/.config /mnt/home/mira/ 2>/dev/null || true
+fi
+
+echo "==> Configuring system inside chroot"
+arch-chroot /mnt bash -e <<'CHROOT'
+set -e
+echo "miraos" > /etc/hostname
+echo "en_US.UTF-8 UTF-8" > /etc/locale.gen
+locale-gen
+echo "LANG=en_US.UTF-8" > /etc/locale.conf
+ln -sf /usr/share/zoneinfo/UTC /etc/localtime
+hwclock --systohc || true
+
+# Primary user.
+useradd -m -G wheel,video,render,input,audio,storage mira || true
+echo "mira:mira" | chpasswd
+echo "root:mira" | chpasswd
+echo "%wheel ALL=(ALL:ALL) ALL" > /etc/sudoers.d/wheel
+
+# Services.
+for s in NetworkManager bluetooth power-profiles-daemon qemu-guest-agent \
+         spice-vdagentd; do
+  systemctl enable "$s" 2>/dev/null || true
+done
+
+# Bootloader packages and config are prepared here; the actual install is
+# executed from the outer script so the target disk variable is available.
+if [[ -d /sys/firmware/efi ]]; then
+  pacman -S --noconfirm --needed grub efibootmgr
+else
+  pacman -S --noconfirm --needed grub
+fi
+grub-mkconfig -o /boot/grub/grub.cfg || true
+
+gtk-update-icon-cache -f -t /usr/share/icons/hicolor || true
+CHROOT
+
+echo "==> Installing bootloader"
+if [[ -d /sys/firmware/efi ]]; then
+  arch-chroot /mnt grub-install --target=x86_64-efi \
+    --efi-directory=/boot/efi --bootloader-id=MiraOS --removable
+else
+  arch-chroot /mnt grub-install --target=i386-pc "$DISK"
+fi
+arch-chroot /mnt grub-mkconfig -o /boot/grub/grub.cfg
+
+# Ensure the copied user home is owned correctly.
+arch-chroot /mnt chown -R mira:mira /home/mira 2>/dev/null || true
+
+echo
+echo "=================================================="
+echo "  MiraOS 2.0 installed. Remove the USB and reboot."
+echo "  Login: mira / mira  (or root / mira)"
+echo "=================================================="

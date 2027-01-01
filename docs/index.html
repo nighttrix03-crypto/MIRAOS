@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MiraOS 2.0 — Zero-Freeze Wayland Desktop</title>
+  <meta name="description" content="MiraOS 2.0 is a lightweight, beautiful Arch-based desktop built on ZDE, Smithay/Wayland and GTK4. Mira AI, unified Mira Store, Wine and Android layers." />
+  <meta property="og:title" content="MiraOS 2.0 — Zero-Freeze Desktop" />
+  <meta property="og:description" content="Fast on 6 GB RAM and an HDD. No background daemons. Mira AI built in." />
+  <meta property="og:image" content="assets/miraos-logo.svg" />
+  <link rel="icon" type="image/svg+xml" href="assets/miraos-logo.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="aurora" aria-hidden="true"></div>
+
+  <header class="nav" id="top">
+    <div class="container nav-inner">
+      <a class="brand" href="#top">
+        <img src="assets/miraos-logo.svg" alt="MiraOS logo" class="brand-logo" />
+        <span>Mira<strong>OS</strong></span>
+      </a>
+      <nav class="nav-links" id="navLinks">
+        <a href="#features">Features</a>
+        <a href="#store">Mira Store</a>
+        <a href="#ai">Mira AI</a>
+        <a href="#download">Download</a>
+        <a href="https://github.com/nighttrix03-crypto/MIRAOS" target="_blank" rel="noopener" class="nav-gh">GitHub</a>
+      </nav>
+      <a class="btn btn-primary btn-sm nav-cta" href="#download">Get MiraOS</a>
+      <button class="nav-burger" id="navBurger" aria-label="Toggle menu" aria-expanded="false">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ============================== HERO ============================== -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy reveal">
+          <div class="pill"><span class="dot"></span> MiraOS 2.0 · ZDE Edition · Arch Linux</div>
+          <h1>Speed that respects<br /><span class="grad">your hardware.</span></h1>
+          <p class="lead">
+            A zero-freeze Wayland desktop engineered for modest machines —
+            6&nbsp;GB RAM, an HDD and Intel HD graphics — without sacrificing
+            the polish of a modern OS. Apps run on demand. Nothing indexes in
+            the background. Everything just opens.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#download">Download MiraOS 2.0</a>
+            <a class="btn btn-ghost" href="https://github.com/nighttrix03-crypto/MIRAOS" target="_blank" rel="noopener">View on GitHub</a>
+          </div>
+          <div class="hero-meta">
+            <span>Arch-based</span><i></i><span>Wayland · GTK4</span><i></i><span>EGL/GLES3</span><i></i><span>100+ languages</span>
+          </div>
+        </div>
+
+        <div class="hero-visual reveal delay-1">
+          <div class="logo-halo">
+            <img src="assets/miraos-logo.svg" alt="MiraOS official logo" class="hero-logo" />
+          </div>
+          <div class="dock-mock" aria-hidden="true">
+            <div class="dock-item start"><img src="assets/miraos-logo.svg" alt="" /></div>
+            <div class="dock-item active"></div>
+            <div class="dock-item"></div>
+            <div class="dock-item"></div>
+            <div class="dock-item ai"><img src="assets/mira-ai.svg" alt="" /></div>
+            <div class="dock-spacer"></div>
+            <div class="dock-item sys"></div>
+          </div>
+          <div class="float-card fc-1">Mod+A · Mira AI</div>
+          <div class="float-card fc-2">Mod+L · Lock</div>
+        </div>
+      </div>
+
+      <div class="container stats reveal">
+        <div class="stat"><b data-count="300" data-suffix=" MiB">0</b><span>idle memory target</span></div>
+        <div class="stat"><b data-count="0">0</b><span>background daemons</span></div>
+        <div class="stat"><b data-count="14">0</b><span>built-in themes</span></div>
+        <div class="stat"><b data-count="100" data-suffix="+">0</b><span>languages &amp; RTL</span></div>
+        <div class="stat"><b data-count="5">0</b><span>workspaces</span></div>
+      </div>
+    </section>
+
+    <!-- =========================== FEATURES ============================ -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head reveal">
+          <h2>Everything a desktop needs.<br /><span class="grad">Nothing it doesn't.</span></h2>
+          <p>A Rust + Smithay compositor, one Python shell process and a curated suite of core apps — designed as one coherent system.</p>
+        </div>
+
+        <div class="grid features">
+          <article class="card reveal">
+            <div class="card-ic"><img src="assets/miraos-logo.svg" alt="" /></div>
+            <h3>ZDE Compositor</h3>
+            <p>Smithay 0.7.1 Wayland compositor with master-stack tiling, floating mode, five workspaces, live XKB layout switching and on-demand rendering — the GPU sleeps when the screen is still.</p>
+          </article>
+          <article class="card reveal delay-1">
+            <div class="card-ic"><img src="assets/mira-ai.svg" alt="" /></div>
+            <h3>Mira AI</h3>
+            <p>Google Gemini 2.5 Flash assistant bound to <kbd>Mod</kbd>+<kbd>A</kbd>. Async, lightweight, with one-click <strong>Run in Terminal</strong> for the commands it suggests. Your key stays local.</p>
+          </article>
+          <article class="card reveal delay-2">
+            <div class="card-ic"><img src="assets/mira-store.svg" alt="" /></div>
+            <h3>Mira Store</h3>
+            <p>One store for every package source: <code>pacman</code>, <code>yay</code> (AUR), <code>dnf</code>, <code>apt</code>, Flatpak, Snap and AppImage — chosen automatically for your distro and hardware.</p>
+          </article>
+          <article class="card reveal">
+            <div class="card-ic glyph">▣</div>
+            <h3>Floating Pill Dock</h3>
+            <p>Full-width glass dock with the Start logo, centered live taskbar, workspace switcher and a unified Control Center for Wi-Fi, Bluetooth, audio, power and keyboard layout.</p>
+          </article>
+          <article class="card reveal delay-1">
+            <div class="card-ic glyph">⏻</div>
+            <h3>Lock &amp; Power</h3>
+            <p>Material 3 lock screen with real PAM password verification (<kbd>Mod</kbd>+<kbd>L</kbd>), plus idle screen-blank and auto-suspend policies that wake on any input.</p>
+          </article>
+          <article class="card reveal delay-2">
+            <div class="card-ic glyph">❖</div>
+            <h3>Windows &amp; Android</h3>
+            <p>Install and manage Wine, Winetricks, Wine-Mono/Gecko, Lutris and Steam; initialize Waydroid for Android apps — all from dedicated store sections.</p>
+          </article>
+          <article class="card reveal">
+            <div class="card-ic glyph">◉</div>
+            <h3>VM Ready</h3>
+            <p>QEMU/KVM, VirtualBox, VMware and SPICE guest agents plus QXL/vmware/Mesa drivers are preinstalled and enabled. The live ISO boots smoothly inside a VM.</p>
+          </article>
+          <article class="card reveal delay-1">
+            <div class="card-ic glyph">✦</div>
+            <h3>MiraOS Welcome</h3>
+            <p>A friendly first-boot wizard sets language &amp; RTL, theme, the Mira AI key and dock/power preferences — no terminal required.</p>
+          </article>
+          <article class="card reveal delay-2">
+            <div class="card-ic glyph">♪</div>
+            <h3>Core Apps</h3>
+            <p>Files with breadcrumbs and preview, System Monitor with live graphs, Software, Notes, Calculator, Media, Image Viewer, Screenshot, Drivers and Cleaner.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================= STORE ============================== -->
+    <section class="section section-alt" id="store">
+      <div class="container split">
+        <div class="split-copy reveal">
+          <div class="eyebrow">UNIFIED SOFTWARE CENTER</div>
+          <h2>Install anything.<br /><span class="grad">The store picks the smartest source.</span></h2>
+          <p>Mira Store detects your distribution family, RAM, GPU and virtualization, then resolves every app through a safe priority chain — with per-source overrides and in-window progress.</p>
+          <ol class="chain">
+            <li><b>Native packages</b><span>pacman · dnf · apt</span></li>
+            <li><b>Community</b><span>yay / AUR on Arch</span></li>
+            <li><b>Universal</b><span>Flatpak / Flathub</span></li>
+            <li><b>Cross-distro</b><span>Snap</span></li>
+            <li><b>Portable</b><span>AppImage (GitHub)</span></li>
+          </ol>
+          <p class="note">AB Download Manager installs as an AppImage and its Brave extension is force-installed through a managed browser policy.</p>
+        </div>
+        <div class="split-visual reveal delay-1">
+          <div class="window">
+            <div class="win-bar"><i></i><i></i><i></i><span>Mira Store</span></div>
+            <div class="win-body">
+              <div class="win-search">Search apps, runtimes…</div>
+              <div class="win-row"><span class="win-ic b1"></span><div><b>Brave Browser</b><small>source: flatpak</small></div><em>Install</em></div>
+              <div class="win-row"><span class="win-ic b2"></span><div><b>AB Download Manager</b><small>source: appimage</small></div><em>Install</em></div>
+              <div class="win-row"><span class="win-ic b3"></span><div><b>Wine + Winetricks</b><small>source: pacman</small></div><em>Install</em></div>
+              <div class="win-row"><span class="win-ic b4"></span><div><b>Waydroid</b><small>Android layer</small></div><em>Init</em></div>
+              <div class="win-progress"><span></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== AI ================================ -->
+    <section class="section" id="ai">
+      <div class="container split reverse">
+        <div class="split-visual reveal">
+          <div class="window chat">
+            <div class="win-bar"><i></i><i></i><i></i><span>Mira AI · Gemini 2.5 Flash</span></div>
+            <div class="chat-body">
+              <div class="bubble user">Install VLC and the full media codecs.</div>
+              <div class="bubble ai">You can run this in a terminal:<br /><code>sudo pacman -S vlc gst-plugins-bad gst-plugins-ugly ffmpeg</code></div>
+              <button class="run-btn">▶ Run in Terminal</button>
+              <div class="chat-input">Ask Mira AI…</div>
+            </div>
+          </div>
+        </div>
+        <div class="split-copy reveal delay-1">
+          <div class="eyebrow">BUILT-IN ASSISTANT</div>
+          <h2>An assistant that<br /><span class="grad">actually does things.</span></h2>
+          <p>Press <kbd>Mod</kbd>+<kbd>A</kbd> from anywhere. Mira AI streams concise answers on a background thread, understands your system, and turns suggested commands into a single click.</p>
+          <ul class="checks">
+            <li>Non-blocking <code>urllib</code> + worker threads</li>
+            <li>API key stored locally at <code>~/.config/miraos/ai.json</code></li>
+            <li>One-click terminal execution via the ZDE IPC layer</li>
+            <li>Same Material 3 language as the rest of the shell</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================== DOWNLOAD ============================ -->
+    <section class="section section-alt" id="download">
+      <div class="container">
+        <div class="section-head reveal">
+          <h2>Download <span class="grad">MiraOS 2.0</span></h2>
+          <p>Built with archiso. Runs live from USB, installs in minutes. Choose the image that fits your machine.</p>
+        </div>
+        <div class="grid downloads">
+          <div class="dl-card reveal">
+            <h3>MiraOS 2.0 <span>ZDE</span></h3>
+            <p>The new lightweight edition with the ZDE desktop, Mira Store and Mira AI. Best for 6 GB RAM / HDD hardware and VMs.</p>
+            <ul><li>ZDE + GTK4 shell</li><li>VM guest tools included</li><li>Wine &amp; Waydroid ready</li></ul>
+            <a class="btn btn-primary" href="https://github.com/nighttrix03-crypto/MIRAOS/releases" target="_blank" rel="noopener">GitHub Releases</a>
+          </div>
+          <div class="dl-card featured reveal delay-1">
+            <div class="ribbon">Recommended</div>
+            <h3>MiraOS 2.0 ULTIMATE</h3>
+            <p>The full-featured legacy image (Plasma + gaming + emulators), salvaged and documented as the package baseline.</p>
+            <ul><li>1324 packages · 3.96 GB</li><li>Steam, Lutris, Waydroid</li><li>Use the new installer</li></ul>
+            <a class="btn btn-primary" href="https://github.com/nighttrix03-crypto/MIRAOS/releases" target="_blank" rel="noopener">Get ULTIMATE-FIXED</a>
+          </div>
+          <div class="dl-card reveal delay-2">
+            <h3>Build from source</h3>
+            <p>Reproducible archiso profile, the ZDE Rust/GTK source and PKGBUILD for Arch in one repository.</p>
+            <ul><li><code>packaging/archiso</code></li><li><code>packaging/arch/PKGBUILD</code></li><li>Zero-freeze cargo flags</li></ul>
+            <a class="btn btn-ghost" href="https://github.com/nighttrix03-crypto/MIRAOS" target="_blank" rel="noopener">Clone the repository</a>
+          </div>
+        </div>
+        <p class="checksum-note reveal">Verify downloads with the SHA-256 checksums published alongside each release.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="brand">
+        <img src="assets/miraos-logo.svg" alt="" class="brand-logo" />
+        <span>Mira<strong>OS</strong> · ZDE</span>
+      </div>
+      <p>MIT licensed · Smithay 0.7.1 · GTK4 · EGL/GLES3 · No Vulkan required</p>
+      <div class="footer-links">
+        <a href="https://github.com/nighttrix03-crypto/MIRAOS" target="_blank" rel="noopener">GitHub</a>
+        <a href="#features">Features</a>
+        <a href="#download">Download</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>

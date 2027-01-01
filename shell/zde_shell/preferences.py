@@ -1,8 +1,8 @@
-"""إعدادات المستخدم: ملف JSON واحد في $XDG_CONFIG_HOME/zde/settings.json.
+"""User preferences: a single JSON file at $XDG_CONFIG_HOME/zde/settings.json.
 
-هذه هي طبقة الحفظ الفعلية حاليًا. المقصود مستقبلًا أن تديرها خدمة Blood
-(`daemons/blood-state/`) عبر UDS؛ يبقى هذا الملف مسار التراجع التلقائي عندما
-لا يكون مترجم Blood موجودًا.
+This is currently the actual persistence layer. In the future it is intended to
+be managed by the Blood service (`daemons/blood-state/`) over UDS; this file
+remains the automatic fallback path when the Blood interpreter is absent.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ def load() -> dict[str, Any]:
                 data[key] = value
     except (OSError, ValueError):
         pass
-    # تطبيع القيم.
+    # Normalize values.
     if data.get("theme") not in THEMES:
         data["theme"] = DEFAULTS["theme"]
     try:

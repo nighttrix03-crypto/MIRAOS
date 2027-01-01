@@ -36,7 +36,7 @@ pub fn init_winit(
     )?;
     let backend = Rc::new(RefCell::new(backend));
 
-    // قناة طلبات إعادة الرسم: لا حلقة رسم مستمرة في وضع الخمول
+    // Redraw-request channel: no continuous render loop while idle
     let (tx, rx) = channel::channel::<()>();
     state.redraw_tx = Some(tx);
     let backend_for_channel = Rc::clone(&backend);
@@ -50,7 +50,7 @@ pub fn init_winit(
         })
         .map_err(|e| format!("failed to insert redraw channel: {e}"))?;
 
-    // مؤقّت فحص الخمول كل 5 ثوانٍ: إطفاء الشاشة ثم السكون حسب سياسة الطاقة.
+    // Idle-check timer every 5 seconds: blank the screen, then suspend according to the power policy.
     use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
     event_loop
         .handle()
@@ -104,11 +104,11 @@ pub fn init_winit(
                 let size = backend.borrow().window_size();
                 let damage = Rectangle::from_size(size);
 
-                // 1) ارسم المشهد (النوافذ + طبقات layer-shell مثل الشريط) ثم اعرضه.
+                // 1) Draw the scene (windows + layer-shell surfaces such as the bar), then present it.
                 {
                     let mut b = backend.borrow_mut();
                     let (renderer, mut framebuffer) = b.bind().unwrap();
-                    // عند سياسة الخمول: إطار أسود كامل بلا مشهد (توفير GPU).
+                    // Under the idle policy: a full black frame with no scene (GPU saving).
                     let blank = state.screen_blank;
                     let layer_elements = if blank {
                         Vec::new()
@@ -122,7 +122,7 @@ pub fn init_winit(
                     } else {
                         [0.07, 0.08, 0.10, 1.0]
                     };
-                    // GlesRenderer: EGL/GLES3 — لا يتطلب Vulkan (Haswell / HD 4600)
+                    // GlesRenderer: EGL/GLES3 — does not require Vulkan (Haswell / HD 4600)
                     render_output::<_, WaylandSurfaceRenderElement<GlesRenderer>, _, _>(
                         &output,
                         renderer,
@@ -138,7 +138,7 @@ pub fn init_winit(
                 }
                 backend.borrow_mut().submit(Some(&[damage])).unwrap();
 
-                // 2) إشعارات الإطارات وتنظيف الحالة وضخ عملاء Wayland.
+                // 2) Frame callbacks, state cleanup, and pumping Wayland clients.
                 state.space.elements().for_each(|window| {
                     window.send_frame(
                         &output,
@@ -159,8 +159,8 @@ pub fn init_winit(
                 state.popups.cleanup();
                 let _ = state.display_handle.flush_clients();
 
-                // 3) لقطة الشاشة بعد العرض، في دورة bind مستقلة حتى لا تُفسد
-                //    عملية التصيير خارج الشاشة سطح النافذة قبل swap.
+                // 3) Screenshot after presentation, in a separate bind cycle so the
+                //    offscreen render pass does not corrupt the window surface before swap.
                 if state.screenshot_pending {
                     state.screenshot_pending = false;
                     match capture_screenshot(
@@ -181,7 +181,7 @@ pub fn init_winit(
                     }
                 }
 
-                // ملاحظة: لا request_redraw() هنا → الخمول = 0% GPU
+                // Note: no request_redraw() here → idle = 0% GPU
             }
             WinitEvent::CloseRequested => state.loop_signal.stop(),
             _ => (),
@@ -191,10 +191,10 @@ pub fn init_winit(
     Ok(())
 }
 
-/// يصيّر المشهد في نسيج خارج الشاشة ويقرأه إلى ملف PNG.
+/// Render the scene into an offscreen texture and read it back to a PNG file.
 ///
-/// يُستدعى بعد swap النافذة، لذا فإن تبديل سياق EGL إلى وضع بلا سطح
-/// (الذي يحدث داخل `create_buffer`) لا يؤثر على عرض قد تمّ بالفعل.
+/// Called after the window swap, so switching the EGL context to surfaceless mode
+/// (which happens inside `create_buffer`) does not affect an already presented frame.
 fn capture_screenshot(
     backend: &Rc<RefCell<WinitGraphicsBackend<GlesRenderer>>>,
     output: &Output,
@@ -211,7 +211,7 @@ fn capture_screenshot(
     let fourcc = smithay::backend::allocator::Fourcc::Argb8888;
     let layer_elements = collect_layer_elements(output, renderer);
 
-    // تحديد النوع يزيل غموض تطبيق Offscreen لأكثر من هدف (Texture/Renderbuffer).
+    // Explicit typing disambiguates applying Offscreen to more than one target (Texture/Renderbuffer).
     let mut texture: GlesTexture = renderer
         .create_buffer(fourcc, (width, height).into())
         .map_err(|e| format!("create_buffer: {e:?}"))?;
@@ -219,7 +219,7 @@ fn capture_screenshot(
         .bind(&mut texture)
         .map_err(|e| format!("bind offscreen: {e:?}"))?;
 
-    // متتبع ضرر جديد بعمر 0 => تصيير كامل للقطة.
+    // A fresh damage tracker with age 0 => full render for the screenshot.
     let mut shot_damage = OutputDamageTracker::from_output(output);
     render_output::<_, WaylandSurfaceRenderElement<GlesRenderer>, _, _>(
         output,
@@ -248,11 +248,11 @@ fn capture_screenshot(
     crate::screenshot::save_png(&png).map_err(|e| format!("save: {e}"))
 }
 
-/// يجمع عناصر رسم طبقات layer-shell (الشريط والقوائم المنبثقة التابعة لها)
-/// بمواضعها الفيزيائية على المخرج.
+/// Collect the draw elements of layer-shell surfaces (the bar and its popovers)
+/// at their physical positions on the output.
 ///
-/// ملاحظة: مقياس المخرج في الوضع المتداخل = 1؛ عند إضافة DRM متعدد المقاييس
-/// يُمرَّر مقياس المخرج الفعلي هنا.
+/// Note: the output scale in nested mode is 1; when multi-scale DRM is added,
+/// the real output scale is passed here.
 fn collect_layer_elements(
     output: &Output,
     renderer: &mut GlesRenderer,

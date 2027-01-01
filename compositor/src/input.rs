@@ -32,14 +32,14 @@ enum Action {
 }
 
 fn shortcut(modifiers: ModifiersState, keysym: Keysym) -> Action {
-    // لقطة الشاشة: زر Print وحده (بدون Logo)، أو Mod+Shift+S.
+    // Screenshot: the Print key alone (without Logo), or Mod+Shift+S.
     if keysym == Keysym::Print
         || (modifiers.logo && modifiers.shift && keysym == Keysym::S)
     {
         return Action::Screenshot;
     }
 
-    // مفاتيح الوسائط XF86 تعمل بدون Logo وتمرّر للشل عبر IPC.
+    // XF86 media keys work without Logo and are forwarded to the shell via IPC.
     if keysym == Keysym::XF86_AudioRaiseVolume {
         return Action::VolumeUp;
     }
@@ -50,12 +50,12 @@ fn shortcut(modifiers: ModifiersState, keysym: Keysym) -> Action {
         return Action::Mute;
     }
 
-    // باقي الاختصارات تتطلب مفتاح Logo (Super/Windows).
+    // The remaining shortcuts require the Logo key (Super/Windows).
     if !modifiers.logo {
         return Action::None;
     }
 
-    // Mod+Shift+Esc: إنهاء الجلسة (مُعالَج في الحلقة عبر loop_signal).
+    // Mod+Shift+Esc: end the session (handled in the loop via loop_signal).
     if modifiers.shift && keysym == Keysym::Escape {
         return Action::Quit;
     }
@@ -63,7 +63,7 @@ fn shortcut(modifiers: ModifiersState, keysym: Keysym) -> Action {
         let program = std::env::var("ZDE_TERMINAL").unwrap_or_else(|_| "foot".into());
         return Action::Exec(program);
     }
-    // نقبل q و Q لتفادي اختلاف حالة CapsLock.
+    // Accept both q and Q to avoid CapsLock state differences.
     if keysym == Keysym::q || keysym == Keysym::Q {
         return Action::Close;
     }
@@ -79,11 +79,11 @@ fn shortcut(modifiers: ModifiersState, keysym: Keysym) -> Action {
     if keysym == Keysym::l {
         return Action::Lock;
     }
-    // Mod+A (أو a مع Caps): مساعد Mira AI.
+    // Mod+A (or a with CapsLock): Mira AI assistant.
     if keysym == Keysym::a || keysym == Keysym::A {
         return Action::Ai;
     }
-    // بدون Shift ينتج الحرف d صغيراً؛ نقبل D أيضاً مع Shift/Caps.
+    // Without Shift the lowercase d is produced; we also accept D with Shift/CapsLock.
     if keysym == Keysym::d || keysym == Keysym::D {
         return Action::ToggleLauncher;
     }
@@ -92,7 +92,7 @@ fn shortcut(modifiers: ModifiersState, keysym: Keysym) -> Action {
 
 impl ZdeState {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
-        // أي إدخال = نشاط؛ يوقظ الشاشة إن كانت مطفأة ويعيد مؤقّت الخمول.
+        // Any input counts as activity; wake the screen if blanked and reset the idle timer.
         if self.note_activity() {
             self.request_redraw();
         }
@@ -113,7 +113,7 @@ impl ZdeState {
                             let found = shortcut(*modifiers, handle.modified_sym());
                             if !matches!(found, Action::None) {
                                 *action.borrow_mut() = found;
-                                // Smithay 0.7: Intercept يحمل قيمة من النوع T = ()
+                                // Smithay 0.7: Intercept carries a value of type T = ()
                                 return FilterResult::Intercept(());
                             }
                         }
@@ -133,7 +133,7 @@ impl ZdeState {
                     Action::ToggleLayout => self.handle_command(&serde_json::json!({"cmd": "toggle_layout"})),
                     Action::ToggleLauncher => self.handle_command(&serde_json::json!({"cmd": "toggle_launcher"})),
                     Action::Screenshot => self.handle_command(&serde_json::json!({"cmd": "screenshot"})),
-                    // مفاتيح الوسائط: يبثّ المركّب الحدث والشل ينفّذ wpctl (مصدر الصوت في Python).
+                    // Media keys: the compositor emits the event and the shell runs wpctl (the audio source lives in Python).
                     Action::VolumeUp => self.broadcast(serde_json::json!({"event": "media", "action": "volume_up"})),
                     Action::VolumeDown => self.broadcast(serde_json::json!({"event": "media", "action": "volume_down"})),
                     Action::Mute => self.broadcast(serde_json::json!({"event": "media", "action": "mute"})),
@@ -179,7 +179,7 @@ impl ZdeState {
                     } else if let Some((surface, _)) =
                         self.surface_under(pointer.current_location())
                     {
-                        // سطح layer-shell (مثل قائمة ابدأ) قابل للتركيز للكتابة.
+                        // A layer-shell surface (such as the Start menu) can take keyboard focus.
                         keyboard.set_focus(self, Some(surface), serial);
                     } else {
                         for w in self.workspace_windows[self.active_workspace].iter() {

@@ -1,8 +1,9 @@
-"""ZDE System Settings — نافذة إعدادات احترافية بـ12 قسماً.
+"""ZDE System Settings — a professional settings window with 12 sections.
 
-كل عنصر يعمل فعلياً عبر أدوات النظام أو IPC حيثما توفرت؛ الميزات التي تتطلب
-خلفية DRM/عتاد مباشر (مثل Night Light gamma) تُحفظ تفضيلاتها وتُوضَّح حالتها
-بدل التظاهر بعملها في الوضع المتداخل.
+Every control actually works through system tools or IPC where available;
+features that require a DRM backend/direct hardware (such as Night Light gamma)
+have their preferences saved and their status explained instead of pretending
+to work in nested mode.
 """
 
 from __future__ import annotations
@@ -282,7 +283,7 @@ class SettingsWindow(Gtk.ApplicationWindow):
         note.set_text("Dock height applies to newly started shells; gaps apply instantly.")
         d.append(note)
 
-        # عناصر الشريط: مساحات العمل + زر التخطيط (اختياريان، مطفأان افتراضياً).
+        # Panel elements: workspaces + layout button (both optional, off by default).
         p = self.card(body, "Panel elements")
         r = self.row(p)
         sw = Gtk.Switch()
@@ -577,7 +578,21 @@ class SettingsWindow(Gtk.ApplicationWindow):
 
     # ----------------------------- About ---------------------------------- #
     def _build_about(self) -> None:
-        body = self.page("about", "About ZDE", "System diagnostics.")
+        body = self.page("about", "About MiraOS", "MiraOS 2.0 — Zero-Freeze Desktop.")
+
+        hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        hero.set_halign(Gtk.Align.CENTER)
+        hero_logo = Gtk.Image.new_from_icon_name("miraos-logo")
+        hero_logo.set_pixel_size(104)
+        hero.append(hero_logo)
+        hero_name = Gtk.Label(label="MiraOS 2.0")
+        hero_name.add_css_class("zde-settings-h1")
+        hero.append(hero_name)
+        hero_sub = Gtk.Label(label="Powered by ZDE · Smithay 0.7.1 · GTK4")
+        hero_sub.add_css_class("muted")
+        hero.append(hero_sub)
+        body.append(hero)
+
         cpu = ""
         try:
             for line in Path("/proc/cpuinfo").read_text().splitlines():
@@ -602,7 +617,7 @@ class SettingsWindow(Gtk.ApplicationWindow):
             ("CPU", cpu or "—"),
             ("Memory", mem.get("MemTotal", "—")),
             ("GPU", gpu or "—"),
-            ("ZDE", "1.0.0 (Smithay 0.7.1 / GTK4)"),
+            ("MiraOS", "2.0 (ZDE · Smithay 0.7.1 / GTK4)"),
             ("Blood", blood),
             ("Session", os.environ.get("XDG_SESSION_TYPE", "wayland")),
         ):

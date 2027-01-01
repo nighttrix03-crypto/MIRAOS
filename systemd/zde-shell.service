@@ -11,7 +11,7 @@ Environment=XDG_RUNTIME_DIR=%t
 Environment=ZDE_IPC_SOCKET=%t/zde/ipc.sock
 Environment=GSK_RENDERER=gl
 Environment=PYTHONPATH=@PREFIX@/share/zde/shell
-# يكتشف الشل مقبس Wayland الخاص بالمركّب عبر حدث IPC "ready" قبل GTK init.
+# The shell discovers the compositor's Wayland socket via the IPC "ready" event before GTK init.
 ExecStart=/usr/bin/python3 -m zde_shell
 Restart=on-failure
 RestartSec=1

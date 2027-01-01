@@ -1,6 +1,6 @@
 /* ===========================================================================
-   ZDE — واجهة عصرية خفيفة (Floating Pill / Glass)
-   تعتمد على رموز @define-color التي يوفّرها ملف الثيم المختار.
+   ZDE — a modern lightweight interface (Floating Pill / Glass)
+   It relies on the @define-color tokens provided by the selected theme file.
    =========================================================================== */
 
 * {
@@ -15,7 +15,7 @@ window.zde-panel-window,
   box-shadow: none;
 }
 
-/* ------------------------------ الشريط العائم ------------------------------ */
+/* ------------------------------ Floating Bar ------------------------------- */
 .zde-pill {
   background-color: @surface;
   border: 1px solid @border;
@@ -49,19 +49,18 @@ window.zde-panel-window,
 }
 
 .zde-start {
-  background: linear-gradient(135deg, @accent, @accent_strong);
-  color: @accent_fg;
-  font-weight: 800;
-  font-size: 14px;
-  min-width: 34px;
-  min-height: 30px;
-  border-radius: 11px;
-  padding: 0 9px;
+  background: transparent;
+  border: 1px solid transparent;
+  min-width: 38px;
+  min-height: 34px;
+  border-radius: 12px;
+  padding: 2px;
 }
 .zde-start:hover {
-  background: linear-gradient(135deg, @accent_strong, @accent);
-  border-color: transparent;
+  background: alpha(@accent, 0.16);
+  border-color: alpha(@accent, 0.35);
 }
+.zde-start image { -gtk-icon-shadow: 0 2px 8px rgba(0,0,0,.35); }
 
 .zde-ws-pill {
   background-color: alpha(@base, 0.55);
@@ -93,7 +92,7 @@ window.zde-panel-window,
   text-shadow: none;
 }
 
-/* شريط المهام التفاعلي — M3 active pill */
+/* Interactive taskbar — M3 active pill */
 .zde-taskbar { padding: 0 2px; }
 .zde-task {
   background: transparent;
@@ -120,7 +119,7 @@ window.zde-panel-window,
 }
 .zde-net { color: @subtext; padding: 0 4px; }
 
-/* ------------------------------ القوائم المنبثقة --------------------------- */
+/* ------------------------------ Popovers ----------------------------------- */
 .zde-popover > contents {
   background-color: @surface;
   border: 1px solid @border;
@@ -158,7 +157,7 @@ scale slider {
   margin: -4px;
 }
 
-/* ------------------------------ قائمة ابدأ -------------------------------- */
+/* ------------------------------ Start Menu --------------------------------- */
 window.zde-launcher { background: transparent; }
 .zde-launcher-card {
   background-color: @surface;
@@ -248,7 +247,7 @@ window.zde-launcher { background: transparent; }
 .zde-power-btn:hover { background-color: @overlay; }
 .zde-power-danger:hover { background-color: @danger; color: @base; }
 
-/* ------------------------------ الإعدادات --------------------------------- */
+/* ------------------------------ Settings ---------------------------------- */
 window.zde-settings { background-color: @base; color: @text; }
 .zde-settings-shell { background-color: @base; }
 .zde-settings-sidebar {

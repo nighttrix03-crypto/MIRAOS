@@ -1,12 +1,12 @@
-"""Unified Control Center على نمط GNOME Quick Settings / Material 3.
+"""Unified Control Center in the style of GNOME Quick Settings / Material 3.
 
-كبسولة حالة واحدة في الشريط تفتح بطاقة تحكم عصرية:
+A single status capsule in the bar opens a modern control card:
 Wi-Fi, Bluetooth, Power profile, Keyboard layout, Notifications/DND,
-Volume, Network status, Clock/Date, وزر الإعدادات.
+Volume, Network status, Clock/Date, and the Settings button.
 
-كل العمليات عبر أدوات النظام (wpctl/nmcli/bluetoothctl/powerprofilesctl/localectl)
-أو عبر IPC إلى المُركّب (تبديل تخطيط XKB). لا خدمات خلفية؛ مؤقت تحديث واحد
-خفيف يعمل فقط ما دامت اللوحة حية.
+All operations go through system tools (wpctl/nmcli/bluetoothctl/powerprofilesctl/localectl)
+or via IPC to the compositor (XKB layout switching). There are no background
+services; a single lightweight refresh timer runs only while the panel is alive.
 """
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ def build_control_center(panel) -> Gtk.MenuButton:
     pop.set_child(card)
     btn.set_popover(pop)
 
-    # ---- الساعة والتاريخ ----
+    # ---- Clock and date ----
     big_clock = Gtk.Label(label=datetime.now().strftime("%H:%M"))
     big_clock.add_css_class("zde-cc-bigclock")
     date_lbl = Gtk.Label(label=datetime.now().strftime("%A, %d %B"))
@@ -76,7 +76,7 @@ def build_control_center(panel) -> Gtk.MenuButton:
     head.append(big_clock); head.append(date_lbl)
     card.append(head)
 
-    # ---- مفاتيح سريعة (كبسولات) ----
+    # ---- Quick toggles (capsules) ----
     tiles = Gtk.FlowBox()
     tiles.set_selection_mode(Gtk.SelectionMode.NONE)
     tiles.set_max_children_per_line(3)
@@ -127,7 +127,7 @@ def build_control_center(panel) -> Gtk.MenuButton:
     bt_t = tile("zde-ic-bluetooth", "Bluetooth", bt_on["v"], toggle_bt)
     dnd_t = tile("zde-ic-dnd", "Silent", dnd["v"], toggle_dnd)
 
-    # ---- الصوت ----
+    # ---- Audio ----
     vol_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
     vol_ic2 = Gtk.Image.new_from_icon_name("audio-volume-high-symbolic")
     vol = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
@@ -172,7 +172,7 @@ def build_control_center(panel) -> Gtk.MenuButton:
     vol.connect("value-changed", on_vol)
     mute_b.connect("clicked", lambda _b: on_mute())
 
-    # ---- الشبكة الحالية ----
+    # ---- Current network ----
     net_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
     net_lbl = Gtk.Label(xalign=0.0); net_lbl.set_hexpand(True)
     net_lbl.add_css_class("zde-cc-net")
@@ -202,7 +202,7 @@ def build_control_center(panel) -> Gtk.MenuButton:
                 return "Ethernet · " + line.split(":")[-1]
         return "Offline"
 
-    # ---- ملفات الطاقة ----
+    # ---- Power profiles ----
     power_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     power_lbl = Gtk.Label(label="Power"); power_lbl.add_css_class("muted")
     power_row.append(power_lbl)
@@ -230,7 +230,7 @@ def build_control_center(panel) -> Gtk.MenuButton:
         power_lbl.set_text("Power (power-profiles-daemon missing)")
     card.append(power_row)
 
-    # ---- تخطيط لوحة المفاتيح ----
+    # ---- Keyboard layout ----
     kb_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
     kb_lbl2 = Gtk.Label(label="Keyboard"); kb_lbl2.add_css_class("muted")
     kb_value = Gtk.Label(label=str(prefs.get("keyboard_layout", "us")).upper())
@@ -243,7 +243,7 @@ def build_control_center(panel) -> Gtk.MenuButton:
     layouts = list(dict.fromkeys(
         [x for x in (_run(["localectl", "list-x11-keymap-layouts"]).split()) if len(x) <= 4]
     )) or COMMON_LAYOUTS
-    # ضمان وجود الشائعة أولاً
+    # Ensure common layouts come first
     ordered = [x for x in COMMON_LAYOUTS if x in layouts] + [x for x in layouts if x not in COMMON_LAYOUTS]
     state = {"layout": str(prefs.get("keyboard_layout", "us"))}
 
@@ -265,7 +265,7 @@ def build_control_center(panel) -> Gtk.MenuButton:
 
     kb_cycle.connect("clicked", cycle_layout)
 
-    # ---- صف أزرار سفلي: إعدادات + قفل + طاقة ----
+    # ---- Bottom button row: settings + lock + power ----
     bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
     settings_b = Gtk.Button(label="All Settings")
     settings_b.add_css_class("primary"); settings_b.set_hexpand(True)

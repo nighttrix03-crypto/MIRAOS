@@ -1,0 +1,105 @@
+# MiraOS 2.0 — archiso package list (official Arch repositories only).
+# AUR/third-party packages (yay, brave-bin, ab-download-manager-bin) are
+# installed by airootfs/root/customize_airootfs.sh.
+
+# Base system and installer
+base
+linux
+linux-firmware
+archlinux-keyring
+base-devel
+git
+sudo
+arch-install-scripts
+archinstall
+grub
+efibootmgr
+os-prober
+gparted
+ntfs-3g
+exfatprogs
+dosfstools
+mtools
+btrfs-progs
+e2fsprogs
+networkmanager
+bluez
+bluez-utils
+power-profiles-daemon
+upower
+modemmanager
+openssh
+pciutils
+usbutils
+dmidecode
+bash-completion
+curl
+wget
+rsync
+zip
+unzip
+tar
+nano
+less
+
+# Compatibility graphics bridge (host X11 + Openbox) for the nested ZDE
+# compositor until the native DRM/KMS backend lands.
+xorg-server
+xorg-xinit
+xorg-xrandr
+xorg-xdpyinfo
+openbox
+xorg-xset
+xorg-xsetroot
+
+# ZDE shell runtime (GTK4 + layer shell + Python)
+gtk4
+gtk4-layer-shell
+python-gobject
+python-cairo
+foot
+adwaita-icon-theme
+hicolor-icon-theme
+ttf-dejavu
+ttf-liberation
+ttf-jetbrains-mono
+noto-fonts
+noto-fonts-emoji
+xdg-desktop-portal
+xdg-desktop-portal-gtk
+xdg-user-dirs
+flatpak
+
+# Audio
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+alsa-utils
+
+# Browser
+firefox
+
+# Windows / gaming / Android layers
+wine
+wine-mono
+wine-gecko
+winetricks
+lutris
+steam
+gamemode
+waydroid
+
+# Virtual machine guest support (QEMU/KVM, VirtualBox, VMware, SPICE)
+qemu-guest-agent
+spice-vdagent
+virtualbox-guest-utils
+xf86-video-qxl
+xf86-video-vmware
+xf86-video-vesa
+mesa
+mesa-utils
+vulkan-intel
+vulkan-radeon
+intel-media-driver
+libva-utils

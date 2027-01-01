@@ -27,9 +27,15 @@ no continuous render loops.
   Linux password verification via `unix_chkpwd` (PAM).
 - **Power management** — Screen Blank and Auto-Suspend idle policies with
   wake-on-input; configurable in Settings → Power & Performance.
-- **12 core apps** — Files, Terminal, Screenshot, System Monitor, Driver
-  Manager, Notes, Calculator, Media Player, Image Viewer, Cleaner, ZDE
-  Software store, and **Mira AI**.
+- **Mira Store** — unified software center that detects the distro and
+  hardware and resolves apps through `pacman/dnf/apt → yay(AUR) → Flatpak →
+  Snap → AppImage`, with Wine/Proton/Lutris and Waydroid sections plus the
+  Brave + AB Download Manager policy integration.
+- **MiraOS Welcome** — first-boot wizard for language/RTL, theme, Mira AI key
+  and dock/power preferences.
+- **11 core apps** — Files, Terminal, Screenshot, System Monitor, Driver
+  Manager, Notes, Calculator, Media Player, Image Viewer, Cleaner and
+  Mira AI.
 - **Mira AI assistant** — GTK4 chat UI powered by Google Gemini 2.5 Flash
   (non-blocking `urllib.request` calls). Suggests terminal commands with a
   one-click "Run in Terminal" button. API key stored in
@@ -82,14 +88,24 @@ Then start a nested session for testing:
 
 ## Packaging (Arch Linux / MiraOS 2.0)
 
+- **System package**: `packaging/arch/PKGBUILD` installs to `/usr` with
+  `/usr/share/wayland-sessions/miraos.desktop`.
+- **Bootable ISO profile**: `packaging/archiso/` — refreshed 2027 package
+  list (multilib, Wine, Waydroid, all VM guest stacks), keyring refresh,
+  Brave + AB Download Manager managed policy, the safe `miraos-install`
+  installer and an X11/Openbox compatibility bridge for the nested
+  compositor. See `packaging/archiso/README.md` for the three-ISO
+  comparison and build steps.
+
 ```bash
 makepkg -si -p packaging/arch/PKGBUILD
 ```
 
-Installs to official system paths: `/usr/bin/zde-compositor`,
-`/usr/bin/zde-session`, `/usr/share/zde/shell/`, apps and icons under
-`/usr/share/`, and the session entry
-`/usr/share/wayland-sessions/miraos.desktop` for display managers (SDDM/GDM).
+## Website
+
+The project site lives in `docs/` (GitHub Pages-ready, no build step):
+`docs/index.html` + `styles.css` + `script.js`, using the official
+`miraos-logo.svg` brand mark.
 
 ## Mira AI setup
 

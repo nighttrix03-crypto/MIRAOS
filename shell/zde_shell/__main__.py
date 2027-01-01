@@ -1,4 +1,4 @@
-"""نقطة الدخول لعملية Shell الموحّدة (Panel + Start Menu + Settings + Background)."""
+"""Entry point for the unified Shell process (Panel + Start Menu + Settings + Background)."""
 
 from __future__ import annotations
 
@@ -11,14 +11,15 @@ from pathlib import Path
 
 
 def _bootstrap_layer_shell_preload() -> None:
-    """تحميل gtk4-layer-shell عبر LD_PRELOAD قبل libwayland-client.
+    """Load gtk4-layer-shell via LD_PRELOAD before libwayland-client.
 
-    عند استيراد المكتبة عبر GObject-Introspection داخل بايثون، تعترض
-    gtk4-layer-shell رموز wayland-client؛ لذا يجب تحميلها أولاً. نعيد تنفيذ
-    العملية مرة واحدة مع LD_PRELOAD صحيح. وإن تعذّر العثور عليها نعلّم اللوحة
-    لتعمل في وضع التراجع xdg عبر ZDE_NO_LAYER_SHELL.
+    When the library is imported through GObject-Introspection inside Python,
+    gtk4-layer-shell intercepts wayland-client symbols, so it must be loaded
+    first. We re-exec the process once with the correct LD_PRELOAD. If it
+    cannot be found, we tell the panel to run in xdg fallback mode via
+    ZDE_NO_LAYER_SHELL.
     """
-    # عتاد Haswell: GLES3 فقط وVulkan ناقص/بطيء؛ أجبر عارض GTK على GL.
+    # Haswell hardware: GLES3 only and Vulkan is missing/slow; force the GTK renderer to GL.
     os.environ.setdefault("GSK_RENDERER", "gl")
     if os.environ.get("ZDE_NO_LAYER_SHELL") == "1":
         return
@@ -94,7 +95,7 @@ class ZdeApp(Gtk.Application):
         self.prefs = preferences.load()
         self._gap_synced = False
 
-    # ------------------------------ الدورة ---------------------------------- #
+    # ------------------------------ Lifecycle ------------------------------- #
     def do_startup(self) -> None:
         Gtk.Application.do_startup(self)
         self.css_provider = Gtk.CssProvider()
@@ -123,14 +124,14 @@ class ZdeApp(Gtk.Application):
             on_open_ai=self.open_mira_ai,
             max_workspaces=5,
         )
-        # المركّب يبدأ في وضع tiling؛ اضبط زر الشريط على ذلك.
+        # The compositor starts in tiling mode; set the bar button accordingly.
         self.panel.set_layout_mode("tiling")
         self.panel.present()
-        # تطبيق الخلفية المحفوظة إن وُجدت.
+        # Apply the saved wallpaper if one exists.
         if self.prefs.get("wallpaper"):
             self.apply_wallpaper(self.prefs["wallpaper"])
 
-    # ------------------------------ الثيم ----------------------------------- #
+    # ------------------------------ Theme ----------------------------------- #
     def apply_theme(self, theme_id: str) -> None:
         self.prefs["theme"] = theme_id
         if self.css_provider is not None:
@@ -145,13 +146,13 @@ class ZdeApp(Gtk.Application):
                 win = BackgroundWindow(self, path)
                 win.present()
                 self.background_window = win
-            except Exception as exc:  # لا نكسر الشل بسبب الخلفية
+            except Exception as exc:  # Never break the shell because of the background
                 print(f"[zde] wallpaper failed: {exc}", flush=True)
 
     def open_settings(self, page: str = "appearance") -> None:
         if self.settings_window is not None:
             self.settings_window.present()
-            # إن كانت النافذة قائمة، انتقل للصفحة المطلوبة.
+            # If the window already exists, navigate to the requested page.
             try:
                 self.settings_window.show(page)
             except Exception:
@@ -166,10 +167,10 @@ class ZdeApp(Gtk.Application):
         self.settings_window = None
         return False
 
-    # ------------------------------ الأحداث --------------------------------- #
+    # ------------------------------ Events ---------------------------------- #
     def on_connection(self, ok: bool) -> None:
         if self.panel is not None:
-            self.panel.title_label.set_label("zde" if ok else "zde (غير متصل)")
+            self.panel.title_label.set_label("zde" if ok else "zde (disconnected)")
 
     def on_event(self, event: dict) -> None:
         name = event.get("event")
@@ -178,17 +179,17 @@ class ZdeApp(Gtk.Application):
                 count = int(event.get("workspaces", 5))
                 self.panel.set_workspaces(count)
                 self.panel.update(active_ws=int(event.get("active", 0)))
-            # اطلب قائمة النوافذ لبناء شريط المهام.
+            # Request the window list to build the taskbar.
             if self.ipc is not None:
                 self.ipc.send_command("list_windows")
         elif name == "windows":
             if self.panel is not None:
                 self.panel.update_windows(event.get("items", []))
-            # زامن الفجوة المحفوظة مع المركّب مرة واحدة بعد الجاهزية.
+            # Sync the saved gap with the compositor once after readiness.
             if not self._gap_synced and self.ipc is not None:
                 self._gap_synced = True
                 self.ipc.send_command("set_gap", int(self.prefs.get("gap", 6)))
-                # ادفع سياسة الخمول المحفوظة (إطفاء الشاشة/السكون التلقائي).
+                # Push the saved idle policy (screen blank / auto suspend).
                 self.ipc.send_command("set_idle_policy", {
                     "blank": int(self.prefs.get("screen_blank_timeout", 300)),
                     "suspend": int(self.prefs.get("auto_suspend_timeout", 900)),
@@ -213,7 +214,7 @@ class ZdeApp(Gtk.Application):
             if path:
                 print(f"[zde] screenshot saved: {path}", flush=True)
 
-    # ------------------------------ الأوامر --------------------------------- #
+    # ------------------------------ Commands ------------------------------- #
     def toggle_layout(self) -> None:
         if self.ipc is not None:
             self.ipc.send_command("toggle_layout")
@@ -235,19 +236,19 @@ class ZdeApp(Gtk.Application):
             self.ipc.send_command("exec", cmd)
 
     def open_mira_ai(self) -> None:
-        """يفتح مساعد Mira AI عبر IPC حتى يحل المركّب متغيرات الجلسة."""
+        """Open the Mira AI assistant via IPC so the compositor resolves session variables."""
         if self.ipc is not None:
             self.ipc.send_command("exec", os.path.expanduser("~/.local/bin/mira-ai"))
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="zde unified shell")
-    parser.add_argument("--ipc", type=Path, default=None, help="مسار مقبس IPC")
+    parser.add_argument("--ipc", type=Path, default=None, help="Path to the IPC socket")
     args = parser.parse_args()
 
     ipc_path = args.ipc or default_ipc_path()
 
-    # اكتشاف اسم مقبس Wayland قبل Gtk.init() مع إعادة محاولة على القرص البطيء.
+    # Discover the Wayland socket name before Gtk.init(), retrying on slow disks.
     ready: dict = {}
     for _attempt in range(40):
         ready = bootstrap_ready(ipc_path, timeout=1.0)
@@ -259,7 +260,7 @@ def main() -> int:
         os.environ["WAYLAND_DISPLAY"] = str(wayland_socket)
         os.environ["GDK_BACKEND"] = "wayland"
     else:
-        print("[zde] تحذير: تعذّر اكتشاف مقبس Wayland عبر IPC", flush=True)
+        print("[zde] warning: could not discover the Wayland socket via IPC", flush=True)
 
     app = ZdeApp(ipc_path)
     return app.run([])

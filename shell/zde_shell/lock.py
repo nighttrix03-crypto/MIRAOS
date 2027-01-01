@@ -1,12 +1,13 @@
-"""ZDE Lock — شاشة قفل M3 بسيطة وآمنة نسبياً.
+"""ZDE Lock — a simple, reasonably secure M3 lock screen.
 
-تتحقق من كلمة مرور المستخدم عبر أداة PAM المساعدة ``unix_chkpwd`` (setuid)،
-فلا نحتاج إلى مكتبات بايثون PAM. تُشغَّل كعملية مستقلة عبر:
+It verifies the user's password through the setuid PAM helper ``unix_chkpwd``,
+so no Python PAM libraries are needed. It runs as a standalone process via:
     python3 -m zde_shell.lock
-وترتبط باختصار Mod+L وزر القفل في مركز التحكم.
+and is bound to the Mod+L shortcut and the lock button in the Control Center.
 
-ملاحظة أمنية: هذا قفل طبقة OVERLAY على المُركّب الحالي؛ القفل المُعزول
-بالكامل ضد تبديل الجلسات يتطلب بروتوكول ext-session-lock (مخطط له في Rust).
+Security note: this is an OVERLAY-layer lock on the current compositor; a lock
+fully isolated against session switching requires the ext-session-lock protocol
+(planned in Rust).
 """
 
 from __future__ import annotations
@@ -31,9 +32,9 @@ except (ValueError, ImportError):
 
 
 def _ensure_layer_shell_preload() -> None:
-    """يعيد تنفيذ العملية مرة واحدة مع LD_PRELOAD لـ gtk4-layer-shell.
+    """Re-exec the process once with LD_PRELOAD for gtk4-layer-shell.
 
-    نفس نمط __main__.py: المكتبة يجب أن تُحمَّل قبل libwayland-client.
+    Same pattern as __main__.py: the library must be loaded before libwayland-client.
     """
     os.environ.setdefault("GSK_RENDERER", "gl")
     if os.environ.get("ZDE_NO_LAYER_SHELL") == "1":
@@ -61,7 +62,7 @@ def _ensure_layer_shell_preload() -> None:
 
 
 def _ensure_wayland_display() -> None:
-    """يكتشف مقبس Wayland للجلسة عبر IPC إن لم يكن مضبوطاً في البيئة."""
+    """Discover the session's Wayland socket via IPC if it is not set in the environment."""
     if os.environ.get("WAYLAND_DISPLAY"):
         return
     try:
@@ -120,7 +121,7 @@ entry:focus { border-color: #89b4fa; }
 
 
 def verify_password(password: str, user: str) -> bool:
-    """يتحقق عبر unix_chkpwd؛ يرجع True فقط عند نجاح PAM."""
+    """Verify via unix_chkpwd; returns True only when PAM succeeds."""
     helper = "/usr/sbin/unix_chkpwd"
     try:
         p = subprocess.run(
@@ -142,6 +143,10 @@ class LockWindow(Gtk.ApplicationWindow):
         self.unlocked = False
         self.set_decorated(False)
         self.add_css_class("zde-lock")
+        try:
+            self.set_icon_name("miraos-logo")
+        except Exception:
+            pass
 
         provider = Gtk.CssProvider()
         provider.load_from_data(CSS)
@@ -159,6 +164,11 @@ class LockWindow(Gtk.ApplicationWindow):
         card.set_name("lock-card")
         card.set_halign(Gtk.Align.CENTER); card.set_valign(Gtk.Align.CENTER)
         bg.append(card)
+
+        lock_logo = Gtk.Image.new_from_icon_name("miraos-logo")
+        lock_logo.set_pixel_size(88)
+        lock_logo.set_halign(Gtk.Align.CENTER)
+        card.append(lock_logo)
 
         now = datetime.now()
         self.clock = Gtk.Label(label=now.strftime("%H:%M"))
@@ -218,7 +228,7 @@ class LockWindow(Gtk.ApplicationWindow):
             except (TypeError, ValueError):
                 pass
 
-        # ملء الشاشة على الشاشة الأولى.
+        # Fill the first monitor.
         try:
             display = self.get_display()
             mon = display.get_monitors().get_item(0) if display else None
@@ -253,7 +263,7 @@ class LockWindow(Gtk.ApplicationWindow):
             self.entry.grab_focus()
 
     def on_close_request(self, _w) -> bool:
-        # امنع الإغلاق إلا بعد نجاح المصادقة.
+        # Prevent closing until authentication succeeds.
         return not self.unlocked
 
 

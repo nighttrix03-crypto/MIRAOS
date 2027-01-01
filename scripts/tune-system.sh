@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ضبط مستقل عن التوزيعة لتقليل Disk I/O ومنع تجميد الـ Swap على HDD بطيء
+# Distribution-independent tuning to reduce disk I/O and prevent swap freezes on slow HDDs
 set -euo pipefail
 
 DRY_RUN=0
@@ -17,7 +17,7 @@ run() {
 SYSCTL_FILE=/etc/sysctl.d/99-zde.conf
 ZRAM_FILE=/etc/systemd/zram-generator.conf
 
-echo "==> sysctl: تقليل الكتابة المتجمّعة والإبقاء على كاش الـ inodes"
+echo "==> sysctl: reduce batched writes and keep the inode cache"
 if [[ $DRY_RUN == 1 ]]; then
     cat <<'EOF'
 [dry-run] /etc/sysctl.d/99-zde.conf
@@ -28,7 +28,7 @@ vm.dirty_ratio = 5
 EOF
 else
     tee "$SYSCTL_FILE" >/dev/null <<'EOF'
-# zde: مخصّص لـ 6GB RAM + HDD 5900 RPM
+# zde: tuned for 6GB RAM + 5900 RPM HDD
 vm.swappiness = 1
 vm.vfs_cache_pressure = 50
 vm.dirty_background_ratio = 2
@@ -38,7 +38,7 @@ EOF
 fi
 
 if command -v systemctl >/dev/null 2>&1; then
-    echo "==> تعطيل خدمات الفهرسة الخلفية (إن وُجدت)"
+    echo "==> Disabling background indexing services (if present)"
     for unit in \
         tracker-miner-fs-3.service tracker-extract-3.service \
         tracker-miner-fs.service tracker-extract.service \
@@ -49,7 +49,7 @@ if command -v systemctl >/dev/null 2>&1; then
         fi
     done
 
-    echo "==> zram (lz4) إن كان zram-generator مثبّتاً"
+    echo "==> zram (lz4) if zram-generator is installed"
     if systemctl list-unit-files zram-generator.target >/dev/null 2>&1 || [[ -x /usr/lib/systemd/system-generators/zram-generator ]]; then
         if [[ $DRY_RUN == 1 ]]; then
             cat <<'EOF'
@@ -68,10 +68,10 @@ EOF
             run systemctl start zram0.swap || true
         fi
     else
-        echo "    zram-generator غير مثبّت: sudo dnf install zram-generator (أو pacman -S zram-generator)"
+        echo "    zram-generator is not installed: sudo dnf install zram-generator (or pacman -S zram-generator)"
     fi
 
-    echo "==> سجلات النظام في الذاكرة فقط (تقليل كتابات HDD)"
+    echo "==> Keep system logs in memory only (reduce HDD writes)"
     if [[ -d /etc/systemd/journald.conf.d ]]; then
         if [[ $DRY_RUN == 1 ]]; then
             echo "[dry-run] /etc/systemd/journald.conf.d/99-zde.conf : Storage=volatile"
@@ -87,4 +87,4 @@ EOF
     fi
 fi
 
-echo "تم. راجع التغييرات قبل التطبيق بـ: $0 --dry-run"
+echo "Done. Review changes before applying with: $0 --dry-run"

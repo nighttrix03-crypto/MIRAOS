@@ -1,4 +1,4 @@
-"""zde-ipc-v1 wire codec (نظير compositor/src/ipc.rs)."""
+"""zde-ipc-v1 wire codec (counterpart of compositor/src/ipc.rs)."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def encode(kind: int, obj: dict[str, Any]) -> bytes:
 
 
 class FrameParser:
-    """محلّل إطارات متزايد يعمل على تدفق غير محدود الطول."""
+    """Incremental frame parser for an unbounded-length stream."""
 
     def __init__(self) -> None:
         self._buf = bytearray()
@@ -52,7 +52,7 @@ class FrameParser:
 
 
 def bootstrap_ready(sock_path, timeout: float = 1.5) -> dict[str, Any]:
-    """اتصال قصير متزامن لقراءة `ready` قبل Gtk.init() لمعرفة اسم مقبس Wayland."""
+    """Short synchronous connection that reads `ready` before Gtk.init() to learn the Wayland socket name."""
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
             sock.settimeout(timeout)

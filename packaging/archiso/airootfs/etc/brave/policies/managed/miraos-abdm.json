@@ -1,0 +1,11 @@
+{
+  "ExtensionInstallForcelist": [
+    "bbobopahenonfdgjgaleledndnnfhooj;https://clients2.google.com/service/update2/crx"
+  ],
+  "ExtensionInstallSources": [
+    "https://abdownloadmanager.com/*",
+    "https://chromewebstore.google.com/*"
+  ],
+  "DownloadRestrictions": 0,
+  "DownloadBubble": 0
+}

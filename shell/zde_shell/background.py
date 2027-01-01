@@ -1,7 +1,7 @@
-"""خلفية سطح مكتب اختيارية: طبقة layer-shell خلفية تعرض صورة Cover.
+"""Optional desktop background: a background layer-shell surface showing a Cover image.
 
-لا تُنشأ إلا عند اختيار المستخدم صورة، حتى يبقى السلوك الافتراضي (لون المُركّب)
-خفيفاً وبدون أي سطح إضافي.
+It is only created once the user picks an image, so the default behavior
+(compositor color) stays lightweight with no extra surface.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ class BackgroundWindow(Gtk.ApplicationWindow):
             try:
                 Gtk4LayerShell.init_for_window(self)
                 Gtk4LayerShell.set_layer(self, Gtk4LayerShell.Layer.BACKGROUND)
-                # تثبيت على كل الحواف => ملء الشاشة.
+                # Anchor to all edges => fill the screen.
                 for edge in (
                     Gtk4LayerShell.Edge.TOP,
                     Gtk4LayerShell.Edge.BOTTOM,

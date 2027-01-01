@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Mira Performance Booster icon: gradient tile + speed gauge / bolt. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="boostBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#34D399"/>
+      <stop offset="0.55" stop-color="#0EA5E9"/>
+      <stop offset="1" stop-color="#1D4ED8"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="30" fill="url(#boostBg)"/>
+  <rect x="9.5" y="9.5" width="109" height="109" rx="28.5" fill="none"
+        stroke="#ffffff" stroke-opacity="0.25" stroke-width="2"/>
+  <!-- Gauge arc -->
+  <path d="M34 84 a30 30 0 1 1 60 0" fill="none" stroke="#ffffff"
+        stroke-opacity="0.85" stroke-width="9" stroke-linecap="round"/>
+  <!-- Needle -->
+  <line x1="64" y1="84" x2="80" y2="62" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="64" cy="84" r="7" fill="#ffffff"/>
+  <!-- Bolt -->
+  <path d="M66 30 L50 58 h12 l-4 22 20 -32 h-13 z" fill="#FEF08A"
+        stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+</svg>

@@ -40,11 +40,11 @@ use crate::ipc::{KIND_EVENT, frame};
 use crate::layout::apply_layout;
 
 pub const WORKSPACES: usize = 5;
-/// ارتفاع منطقة الشريط المحجوزة (كبسولة عائمة بهوامش) — يطابق PANEL_HEIGHT في panel.py.
+/// Height of the reserved bar area (a floating capsule with margins) — matches PANEL_HEIGHT in panel.py.
 pub const PANEL_HEIGHT: i32 = 46;
 pub const WINDOW_MARGIN: i32 = 16;
 
-/// وضع تخطيط النوافذ
+/// Window layout mode
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayoutMode {
     Tiling,
@@ -80,7 +80,7 @@ pub struct ZdeState {
     pub xdg_shell_state: XdgShellState,
     pub layer_shell_state: WlrLayerShellState,
     pub shm_state: ShmState,
-    /// يُنشئ global الخاص بـ xdg-output؛ يُحتفظ به طوال عمر الـ Compositor
+    /// Creates the xdg-output global; retained for the lifetime of the Compositor
     #[allow(dead_code)]
     pub output_manager_state: OutputManagerState,
     pub seat_state: SeatState<ZdeState>,
@@ -90,33 +90,33 @@ pub struct ZdeState {
     // State authority
     pub active_workspace: usize,
     pub workspace_windows: [Vec<Window>; WORKSPACES],
-    /// مقابس غير حاجزة للعملاء المتصلين؛ تُدار كلها على خيط حلقة الأحداث واحد.
+    /// Non-blocking sockets for connected clients; all managed on the single event-loop thread.
     pub ipc_clients: Vec<UnixStream>,
-    /// طلب إعادة رسم مُجمَّع (رسالة واحدة على الأكثر في الطابور) → خمول بلا حلقات رسم
+    /// Coalesced redraw request (at most one message in the queue) → idle with no render loops
     pub redraw_tx: Option<channel::Sender<()>>,
     pub redraw_pending: Arc<AtomicBool>,
     pub layout_mode: LayoutMode,
-    /// نسبة الجزء الرئيسي في تخطيط Master-Stack.
+    /// Ratio of the master area in the Master-Stack layout.
     pub split_ratio: f32,
-    /// الفجوة بين النوافذ (بكسل منطقي)، قابلة للضبط من تطبيق الإعدادات.
+    /// Gap between windows (logical pixels), adjustable from the Settings app.
     pub gap: i32,
-    /// معرّف رقمي مستقر لكل نافذة (لشريط المهام عبر IPC).
+    /// Stable numeric ID for each window (for the taskbar over IPC).
     pub window_seq: u64,
     pub window_ids: HashMap<Window, u64>,
-    /// مواضع النوافذ في الوضع الحر، محفوظة حسب هوية النافذة.
+    /// Floating-mode window positions, stored by window identity.
     pub floating_geos: HashMap<Window, Rectangle<i32, Logical>>,
-    /// نافذة ملء الشاشة لكل مساحة عمل (إن وُجدت).
+    /// Fullscreen window for each workspace (if any).
     pub workspace_fullscreen: [Option<Window>; WORKSPACES],
-    /// علم لقطة شاشة معلّقة؛ يلتقطها مسار الرسم بعد العرض التالي.
+    /// Pending screenshot flag; the render path captures it after the next frame.
     pub screenshot_pending: bool,
-    /// سياسة الطاقة عند الخمول (بالثواني؛ 0 = معطّل).
+    /// Idle power policy (in seconds; 0 = disabled).
     pub idle_blank_secs: u32,
     pub idle_suspend_secs: u32,
-    /// آخر نشاط مستخدم (لوحة/فأرة)؛ تُحدَّث من أحداث الإدخال.
+    /// Last user activity (keyboard/mouse); updated from input events.
     pub last_activity: Instant,
-    /// الشاشة مُطفأة (سياسة الخمول)؛ يرسم مسار الرسم إطاراً أسود.
+    /// Screen is blanked (idle policy); the render path draws a black frame.
     pub screen_blank: bool,
-    /// يُمنع تكرار إرسال systemctl suspend حتى نشاط جديد.
+    /// Prevents repeated systemctl suspend sends until new activity.
     pub suspend_fired: bool,
 }
 
@@ -182,7 +182,7 @@ impl ZdeState {
         }
     }
 
-    /// يسجّل نشاط المستخدم؛ يرجع true إذا تغيّرت حالة الشاشة (يلزم إعادة رسم).
+    /// Record user activity; returns true if the screen state changed (a redraw is needed).
     pub fn note_activity(&mut self) -> bool {
         let was_blank = self.screen_blank;
         self.last_activity = Instant::now();
@@ -191,7 +191,7 @@ impl ZdeState {
         was_blank
     }
 
-    /// فحص دورية للخمول: يرجع (تغيّرت حالة الإطفاء، يجب السكون).
+    /// Periodic idle check: returns (blank state changed, should suspend).
     pub fn check_idle(&mut self) -> (bool, bool) {
         let idle = self.last_activity.elapsed().as_secs();
         let mut blank_changed = false;
@@ -213,7 +213,7 @@ impl ZdeState {
         (blank_changed, suspend)
     }
 
-    /// يُستدعى عند أي commit أو تغيير حالة؛ لا يجمّد ولا يتراكم في الطابور.
+    /// Called on any commit or state change; never blocks and never accumulates in the queue.
     pub fn request_redraw(&self) {
         if let Some(tx) = &self.redraw_tx
             && !self.redraw_pending.swap(true, Ordering::AcqRel)
@@ -253,7 +253,7 @@ impl ZdeState {
             .insert_source(
                 Generic::new(display, Interest::READ, Mode::Level),
                 |_, display, state| {
-                    // display لا يُسقَط أبداً خلال عمر الحلقة
+                    // display is never dropped during the lifetime of the loop
                     unsafe {
                         if let Err(err) = display.get_mut().dispatch_clients(state) {
                             tracing::warn!(?err, "wayland dispatch error");
@@ -267,8 +267,8 @@ impl ZdeState {
         socket_name
     }
 
-    /// يرسل حدثاً إلى كل العملاء دون أي حجب: عند EAGAIN يُسقَط الحدث
-    /// (كل أحداثنا قابلة للدمج وتُعاد عند التغيير التالي).
+    /// Send an event to every client without blocking: on EAGAIN the event is dropped
+    /// (all our events are coalescible and re-sent on the next change).
     pub fn broadcast(&mut self, value: Value) {
         let bytes = frame(KIND_EVENT, &value);
         let mut alive = Vec::with_capacity(self.ipc_clients.len());
@@ -276,7 +276,7 @@ impl ZdeState {
             match stream.write(&bytes) {
                 Ok(_) => alive.push(stream),
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => alive.push(stream),
-                Err(_) => { /* عميل مغلق: يُزال */ }
+                Err(_) => { /* Closed client: removed */ }
             }
         }
         self.ipc_clients = alive;
@@ -298,9 +298,9 @@ impl ZdeState {
         };
         match name {
             "exec" => {
-                // نمرّر السطر كاملاً إلى غلاف shell لأن أوامر .desktop تحتوي
-                // حججاً ورموزاً (%u وغيرها بعد تنقيتها)، وكذلك أوامر التثبيت
-                // التفاعلية مثل: foot -e bash -lc 'dnf install -y vlc'.
+                // We pass the whole line to a shell wrapper because .desktop commands contain
+                // arguments and field codes (%u and others after sanitization), as do interactive
+                // install commands such as: foot -e bash -lc 'dnf install -y vlc'.
                 if let Some(command_line) = cmd.get("arg").and_then(Value::as_str) {
                     if !command_line.trim().is_empty() {
                         self.spawn_client(command_line);
@@ -351,14 +351,14 @@ impl ZdeState {
             "toggle_layout" => self.toggle_layout(),
             "set_gap" => {
                 if let Some(gap) = cmd.get("arg").and_then(Value::as_i64) {
-                    // نطاق آمن يمنع قيماً سالبة أو فجوات تبتلع الشاشة.
+                    // Safe range preventing negative values or gaps that swallow the screen.
                     self.gap = (gap as i32).clamp(0, 64);
                     self.relayout_active();
                     self.broadcast(json!({"event": "gap", "value": self.gap}));
                 }
             }
             "set_idle_policy" => {
-                // arg = {"blank": ثوانٍ, "suspend": ثوانٍ}؛ الصفر = معطّل.
+                // arg = {"blank": seconds, "suspend": seconds}; zero = disabled.
                 if let Some(arg) = cmd.get("arg").and_then(Value::as_object) {
                     self.idle_blank_secs = arg
                         .get("blank")
@@ -377,7 +377,7 @@ impl ZdeState {
                 }
             }
             "set_keyboard_layout" => {
-                // تبديل تخطيط XKB حياً دون إعادة تشغيل المركّب.
+                // Switch the XKB layout live without restarting the compositor.
                 if let Some(layout) = cmd.get("arg").and_then(Value::as_str) {
                     if let Some(keyboard) = self.seat.get_keyboard() {
                         let config = smithay::input::keyboard::XkbConfig {
@@ -401,17 +401,17 @@ impl ZdeState {
                 }
             }
             "screenshot" => {
-                // تُلتقط من الإطار التالي في مسار الرسم (حيث يتوفر renderer).
-                // request_redraw يضمن حدوث إطار حتى لو كانت الشاشة خاملة.
+                // Captured from the next frame in the render path (where the renderer is available).
+                // request_redraw guarantees a frame even if the screen is idle.
                 self.screenshot_pending = true;
                 self.request_redraw();
             }
             "toggle_launcher" => {
-                // اختصار Mod+D يصل للمركّب؛ يبث الحدث للشل ليبدّل نافذة المشغّل.
+                // The Mod+D shortcut reaches the compositor; it emits the event to the shell to toggle the launcher window.
                 self.broadcast(json!({"event": "toggle_launcher"}));
             }
             "refocus" => {
-                // تُغلق طبقة مثل قائمة ابدأ فيعود التركيز إلى النافذة النشطة.
+                // A layer such as the Start menu closes and focus returns to the active window.
                 if let Some(window) = self.active_window() {
                     self.focus_window(&window);
                 } else if let Some(keyboard) = self.seat.get_keyboard() {
@@ -424,15 +424,15 @@ impl ZdeState {
             }
             "quit" => self.loop_signal.stop(),
             "ping" => self.broadcast(json!({"event": "pong"})),
-            "dock_panel" => { /* يُعالَج في new_toplevel عبر عنوان zde-panel */ }
+            "dock_panel" => { /* Handled in new_toplevel via the zde-panel title */ }
             _ => tracing::warn!(name, "unknown IPC command"),
         }
     }
 
-    /// يشغّل عميلاً (طرفية/قفل/تطبيق) داخل جلسة ZDE.
+    /// Spawn a client (terminal/lock/app) inside the ZDE session.
     ///
-    /// ضروري لأن بيئة المركّب نفسها تحمل WAYLAND_DISPLAY الخاص بسطح المضيف
-    /// (الذي يستخدمه winit للرسم)، لذا نعيد توجيه الابن إلى مقبس ZDE.
+    /// Necessary because the compositor's own environment carries the host surface's
+    /// WAYLAND_DISPLAY (used by winit for rendering), so we redirect the child to the ZDE socket.
     pub fn spawn_client(&self, command_line: &str) {
         let mut cmd = std::process::Command::new("/bin/sh");
         cmd.arg("-c").arg(command_line);
@@ -449,14 +449,14 @@ impl ZdeState {
         }
     }
 
-    /// يشغّل شاشة القفل المستقلة.
+    /// Launch the standalone lock screen.
     pub fn spawn_lock(&self) {
         let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
         let lock = format!("{home}/.local/bin/zde-lock");
         self.spawn_client(&lock);
     }
 
-    /// يشغّل مساعد Mira AI (Mod+A أو زر الشريط).
+    /// Launch the Mira AI assistant (Mod+A or the bar button).
     pub fn spawn_ai(&self) {
         let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
         let ai = format!("{home}/.local/bin/mira-ai");
@@ -467,7 +467,7 @@ impl ZdeState {
         self.workspace_windows[self.active_workspace].last().cloned()
     }
 
-    /// يمنح النافذة معرّفاً رقمياً مستقراً طوال عمر الجلسة.
+    /// Assign a window a stable numeric ID for the lifetime of the session.
     pub fn register_window(&mut self, window: &Window) -> u64 {
         if let Some(id) = self.window_ids.get(window) {
             return *id;
@@ -482,7 +482,7 @@ impl ZdeState {
         self.window_ids.get(window).copied().unwrap_or(0)
     }
 
-    /// يبحث عن نافذة بمعرّفها الرقمي عبر كل مساحات العمل.
+    /// Find a window by its numeric ID across all workspaces.
     pub fn window_by_id(&self, id: u64) -> Option<(usize, Window)> {
         for (ws, list) in self.workspace_windows.iter().enumerate() {
             for window in list {
@@ -494,7 +494,7 @@ impl ZdeState {
         None
     }
 
-    /// يبث قائمة النوافذ المفتوحة (لشريط المهام التفاعلي).
+    /// Emit the list of open windows (for the interactive taskbar).
     pub fn broadcast_windows(&mut self) {
         let active = self.active_workspace;
         let active_id = self
@@ -525,14 +525,14 @@ impl ZdeState {
         if index >= WORKSPACES || index == self.active_workspace {
             return;
         }
-        // إخفاء نوافذ المساحة الحالية (تبقى في workspace_windows).
+        // Hide the current workspace's windows (they stay in workspace_windows).
         for window in self.workspace_windows[self.active_workspace].iter() {
             self.space.unmap_elem(window);
         }
 
         self.active_workspace = index;
 
-        // relayout_active يعيد map_element لكل نوافذ المساحة الجديدة ويضبط أحجامها.
+        // relayout_active re-runs map_element for every window of the new workspace and sets their sizes.
         self.relayout_active();
 
         if let Some(window) = self.active_window() {
@@ -556,21 +556,21 @@ impl ZdeState {
         self.broadcast(json!({"event": "layout", "mode": mode.as_str()}));
     }
 
-    /// تبديل وضع التخطيط Tiling ↔ Floating (Mod+Space).
+    /// Toggle the layout mode Tiling ↔ Floating (Mod+Space).
     pub fn toggle_layout(&mut self) {
         let next = self.layout_mode.toggle();
         self.set_layout_mode(next);
     }
 
-    /// يعيد حساب هندسة نوافذ مساحة العمل النشطة وتطبيقها.
+    /// Recompute and apply the geometry of the active workspace's windows.
     ///
-    /// يُستدعى فقط عند تغيّر حقيقي في مجموعة النوافذ أو وضع العرض، وليس في
-    /// حلقة الرسم، حتى لا نُرسل configures متكررة أو نُجمّد الخيط.
+    /// Called only on a real change to the window set or display mode, not in the
+    /// render loop, so we do not send repeated configures or block the thread.
     pub fn relayout_active(&mut self) {
         let Some(output) = self.space.outputs().next().cloned() else {
             return;
         };
-        // نستنسخ القيم المطلوبة قبل الاستعارات المتغيّرة المتعددة لـ self.
+        // Clone the needed values before the multiple mutable borrows of self.
         let windows = self.workspace_windows[self.active_workspace].clone();
         let fullscreen = self.workspace_fullscreen[self.active_workspace].clone();
         let mode = self.layout_mode;
@@ -589,7 +589,7 @@ impl ZdeState {
         self.request_redraw();
     }
 
-    /// ملء/إلغاء ملء الشاشة لنافذة مع تتبّع الحالة لكل مساحة عمل وإعادة التخطيط.
+    /// Toggle fullscreen for a window, tracking state per workspace and relayouting.
     pub fn set_fullscreen(&mut self, window: &Window, fullscreen: bool) {
         if let Some(toplevel) = window.toplevel() {
             toplevel.with_pending_state(|state| {
@@ -602,7 +602,7 @@ impl ZdeState {
             let _ = toplevel.send_pending_configure();
         }
 
-        // حدّد المساحة التي تنتمي إليها النافذة (أو النشطة افتراضياً).
+        // Determine the workspace the window belongs to (or the active one by default).
         let workspace = self
             .workspace_windows
             .iter()
@@ -621,7 +621,7 @@ impl ZdeState {
         self.request_redraw();
     }
 
-    /// إزالة نافذة دُمّرت من كل الهياكل ثم إعادة التخطيط وإعلام الشل.
+    /// Remove a destroyed window from all structures, then relayout and notify the shell.
     pub fn remove_window(&mut self, window: &Window) {
         for list in self.workspace_windows.iter_mut() {
             if let Some(pos) = list.iter().position(|w| w == window) {
@@ -641,7 +641,7 @@ impl ZdeState {
         self.broadcast_windows();
     }
 
-    /// مطابقة سطح xdg_toplevel مع النافذة المخزّنة في مساحات العمل.
+    /// Match an xdg_toplevel surface to the window stored in the workspaces.
     pub fn find_window_for_surface(&self, surface: &WlSurface) -> Option<Window> {
         self.workspace_windows
             .iter()
@@ -676,7 +676,7 @@ impl ZdeState {
         self.broadcast_windows();
     }
 
-    /// Hit-test مع مراعاة layer surfaces (الشريط) فوق النوافذ العادية
+    /// Hit-test taking layer surfaces (the bar) above regular windows into account
     pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         if let Some(output) = self.space.outputs().next() {
             let map = layer_map_for_output(output);
@@ -709,7 +709,7 @@ impl ZdeState {
     }
 }
 
-/// (title, app_id) من حالة xdg_toplevel المُثبَّتة
+/// (title, app_id) from the installed xdg_toplevel state
 pub fn toplevel_info(surface: &WlSurface) -> Option<(Option<String>, Option<String>)> {
     with_states(surface, |states| {
         let data = states.data_map.get::<XdgToplevelSurfaceData>()?.lock().ok()?;

@@ -4,11 +4,11 @@ Documentation=file://@PREFIX@/share/doc/zde/README.md
 After=graphical-session.target
 PartOf=graphical-session.target
 
-# ملاحظة: هذه الوحدة تشغّل النسخة المتداخلة (winit) داخل جلستك الرسومية
-# الحالية (Plasma/GNOME). هي ترث WAYLAND_DISPLAY/DBUS من مدير خدمة المستخدم.
-# إن لم تصل الوحدة إلى سطح مضيف، شغّل مرة:
+# Note: this unit runs the nested (winit) edition inside your current graphical
+# session (Plasma/GNOME). It inherits WAYLAND_DISPLAY/DBUS from the user service manager.
+# If the unit cannot reach a host surface, run once:
 #   systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_SESSION_TYPE
-# التشغيل المباشر على KMS/DRM (بدون سطح مضيف) يأتي مع وحدة DRM الخلفية.
+# Direct KMS/DRM operation (without a host surface) arrives with the DRM backend.
 
 [Service]
 Type=simple

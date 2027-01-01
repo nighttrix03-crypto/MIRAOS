@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# MiraOS 2.0 airootfs customization (runs inside the archiso chroot as root).
+# All comments are English by project policy.
+set -euo pipefail
+
+ZDE_SRC="/opt/miraos/zde"
+LIVE_USER="mira"
+LIVE_PASS="mira"
+
+echo "==> Refreshing Arch keyring and package databases"
+pacman-key --init || true
+pacman-key --populate archlinux || true
+pacman -Sy --noconfirm archlinux-keyring || true
+pacman -S --noconfirm --needed archlinux-keyring
+
+echo "==> Creating live user '${LIVE_USER}'"
+if ! id "${LIVE_USER}" >/dev/null 2>&1; then
+  useradd -m -G wheel,video,render,input,audio,storage "${LIVE_USER}"
+fi
+echo "${LIVE_USER}:${LIVE_PASS}" | chpasswd
+echo "root:${LIVE_PASS}" | chpasswd
+# Passwordless sudo for the live session only.
+echo "${LIVE_USER} ALL=(ALL) NOPASSWD: ALL" > "/etc/sudoers.d/mira-live"
+chmod 440 "/etc/sudoers.d/mira-live"
+
+echo "==> Branding os-release as MiraOS 2.0"
+cat > /etc/os-release <<'OSR'
+NAME="MiraOS"
+PRETTY_NAME="MiraOS 2.0 (ZDE Edition)"
+ID=miraos
+ID_LIKE=arch
+BUILD_ID=2.0.0
+VERSION_ID=2.0
+HOME_URL="https://github.com/nighttrix03-crypto/MIRAOS"
+DOCUMENTATION_URL="https://github.com/nighttrix03-crypto/MIRAOS"
+SUPPORT_URL="https://github.com/nighttrix03-crypto/MIRAOS/issues"
+BUG_REPORT_URL="https://github.com/nighttrix03-crypto/MIRAOS/issues"
+LOGO=miraos-logo
+OSR
+
+echo "==> Installing ZDE desktop (compositor, shell, apps, icons)"
+if [[ -d "${ZDE_SRC}" ]]; then
+  # The release binary is prebuilt by the ISO build workflow.
+  if [[ ! -x "${ZDE_SRC}/compositor/target/release/zde-compositor" ]]; then
+    echo "WARNING: prebuilt compositor missing; building inside chroot" >&2
+    export CARGO_BUILD_JOBS=3 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+    pacman -S --noconfirm --needed rust || true
+    (cd "${ZDE_SRC}/compositor" && cargo build --release)
+  fi
+  PREFIX=/usr bash "${ZDE_SRC}/scripts/install.sh"
+  PREFIX=/usr bash "${ZDE_SRC}/scripts/install-core-apps.sh"
+
+  # Native Wayland session entry (used once the DRM/KMS backend lands).
+  install -Dm755 "${ZDE_SRC}/session/zde-session" /usr/bin/zde-session
+  install -Dm644 "${ZDE_SRC}/session/wayland-sessions/zde.desktop" \
+    /usr/share/wayland-sessions/miraos.desktop
+  sed -i -e 's/^Name=ZDE$/Name=MiraOS/' \
+         -e 's/^Exec=zde-session$/Exec=zde-session/' \
+         /usr/share/wayland-sessions/miraos.desktop
+  # Brand icon for the session and the Start menu.
+  install -Dm644 "${ZDE_SRC}/assets/icons/miraos-logo.svg" \
+    /usr/share/icons/hicolor/scalable/apps/miraos-logo.svg
+  gtk-update-icon-cache -f -t /usr/share/icons/hicolor || true
+else
+  echo "WARNING: ${ZDE_SRC} not found; ZDE was not installed into the image." >&2
+fi
+
+echo "==> Installing AUR packages (best effort; needs network during build)"
+if command -v git >/dev/null && ! command -v yay >/dev/null; then
+  if id builder >/dev/null 2>&1 || useradd -m builder; then
+    echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder-aur
+    chmod 440 /etc/sudoers.d/builder-aur
+    su - builder -c 'cd /tmp && rm -rf yay && git clone https://aur.archlinux.org/yay-bin.git && cd yay-bin && makepkg -si --noconfirm' \
+      && yay -S --noconfirm --needed brave-bin ab-download-manager-bin \
+      || echo "AUR step skipped (offline build); install Brave/AB DM from Mira Store on first boot."
+    rm -f /etc/sudoers.d/builder-aur
+  fi
+fi
+
+echo "==> Brave managed policy: force-install AB Download Manager extension"
+install -Dm644 /dev/stdin /etc/brave/policies/managed/miraos-abdm.json <<'JSON'
+{
+  "ExtensionInstallForcelist": [
+    "bbobopahenonfdgjgaleledndnnfhooj;https://clients2.google.com/service/update2/crx"
+  ],
+  "ExtensionInstallSources": [
+    "https://abdownloadmanager.com/*",
+    "https://chromewebstore.google.com/*"
+  ]
+}
+JSON
+
+echo "==> X11/Openbox compatibility bridge for the nested ZDE session"
+# Autologin on tty1 -> startx -> Openbox -> fullscreen ZDE nested session.
+mkdir -p /etc/systemd/system/getty@tty1.service.d
+cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf <<'EOF'
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty -o '-p -f mira' --autologin mira --noclear %I $TERM
+EOF
+
+install -d -o "${LIVE_USER}" -g "${LIVE_USER}" "/home/${LIVE_USER}/.config/openbox"
+cat > "/home/${LIVE_USER}/.xinitrc" <<'XINITRC'
+#!/usr/bin/env bash
+# MiraOS compatibility bridge: host Openbox + fullscreen nested ZDE.
+xset s off
+xset -dpms
+xset s noblank
+# Force the compositor window fullscreen via the Openbox rule below.
+openbox &
+# First-boot welcome wizard (once per user home).
+if [[ ! -f "$HOME/.config/miraos/welcome-done" ]]; then
+  ( sleep 3; mira-welcome ) &
+fi
+exec zde-nested
+XINITRC
+chmod +x "/home/${LIVE_USER}/.xinitrc"
+chown "${LIVE_USER}:${LIVE_USER}" "/home/${LIVE_USER}/.xinitrc"
+
+cat > "/home/${LIVE_USER}/.config/openbox/rc.xml" <<'RCXML'
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <applications>
+    <application class="zde-compositor" name="zde-compositor">
+      <fullscreen>yes</fullscreen>
+      <focus>yes</focus>
+      <layer>normal</layer>
+    </application>
+    <application title="zde*">
+      <fullscreen>yes</fullscreen>
+    </application>
+  </applications>
+</openbox_config>
+RCXML
+chown -R "${LIVE_USER}:${LIVE_USER}" "/home/${LIVE_USER}/.config"
+
+# Start X automatically on tty1 for the live user.
+cat > "/home/${LIVE_USER}/.bash_profile" <<'BASH'
+# MiraOS live session: launch the graphical bridge on tty1.
+if [[ -z "${DISPLAY:-}" && "$(tty)" == "/dev/tty1" ]]; then
+  exec startx -- -nolisten tcp
+fi
+BASH
+chown "${LIVE_USER}:${LIVE_USER}" "/home/${LIVE_USER}/.bash_profile"
+
+echo "==> Enabling system services"
+for svc in NetworkManager bluetooth power-profiles-daemon qemu-guest-agent \
+           spice-vdagentd vboxservice; do
+  systemctl enable "${svc}.service" 2>/dev/null || true
+done
+
+echo "==> Waydroid note: images initialize on first boot via Mira Store"
+cat > /etc/miraos-firstboot <<'NOTE'
+MiraOS 2.0 first boot:
+- Mira Store installs Wine/Waydroid/VM tools and Brave + AB Download Manager.
+- Waydroid: run "pkexec waydroid init" once, then "waydroid show-full-ui".
+- The current ZDE compositor is the nested (winit) build; the native
+  DRM/KMS backend is on the roadmap. The X11/Openbox bridge is transparent.
+NOTE
+
+echo "==> Cleaning package cache"
+pacman -Scc --noconfirm || true
+rm -rf /var/cache/pacman/pkg/* /root/.cache /home/mira/.cache 2>/dev/null || true
+
+echo "==> MiraOS airootfs customization complete"

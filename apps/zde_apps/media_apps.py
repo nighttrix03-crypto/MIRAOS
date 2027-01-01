@@ -32,7 +32,7 @@ def build_files(win: Gtk.ApplicationWindow, _app) -> None:
     root.set_margin_start(12); root.set_margin_end(12)
     win.set_child(root)
 
-    # ---- شريط الأدوات ----
+    # ---- Toolbar ----
     toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     back = Gtk.Button(label="‹"); up = Gtk.Button(label="↑"); home = Gtk.Button(label="⌂")
     for b in (back, up, home):
@@ -56,7 +56,7 @@ def build_files(win: Gtk.ApplicationWindow, _app) -> None:
         b.add_css_class("ghost"); actions.append(b)
     root.append(actions)
 
-    # ---- الأعمدة: أماكن | قائمة | معاينة ----
+    # ---- Columns: places | list | preview ----
     body = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
     body.set_vexpand(True)
     root.append(body)
@@ -84,7 +84,7 @@ def build_files(win: Gtk.ApplicationWindow, _app) -> None:
     frame = Gtk.Frame(); frame.set_child(scroll); frame.add_css_class("card")
     body.append(frame)
 
-    # معاينة جانبية
+    # Side preview
     preview = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
     preview.set_size_request(220, -1)
     pv_frame = Gtk.Frame(); pv_frame.add_css_class("card"); pv_frame.set_vexpand(True)
@@ -243,7 +243,7 @@ def build_viewer(win: Gtk.ApplicationWindow, _app) -> None:
     win.set_child(root)
 
     bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-    open_b = Gtk.Button(label="فتح صورة")
+    open_b = Gtk.Button(label="Open Image")
     prev_b = Gtk.Button(label="◀"); next_b = Gtk.Button(label="▶")
     zin = Gtk.Button(label="＋"); zout = Gtk.Button(label="－"); rot = Gtk.Button(label="↻")
     for b in (open_b, prev_b, next_b, zout, zin, rot):
@@ -293,7 +293,7 @@ def build_viewer(win: Gtk.ApplicationWindow, _app) -> None:
         load_index()
 
     def choose(_b):
-        dlg = Gtk.FileDialog(); dlg.set_title("اختر صورة")
+        dlg = Gtk.FileDialog(); dlg.set_title("Choose an image")
         f = Gtk.FileFilter(); f.add_mime_type("image/*"); dlg.set_default_filter(f)
         dlg.open(win, None, on_file)
 
@@ -318,7 +318,7 @@ def build_viewer(win: Gtk.ApplicationWindow, _app) -> None:
 
     rot.connect("clicked", rotate)
 
-    # افتح مجلد الصور إن وُجد.
+    # Open the Pictures folder if it exists.
     start = PICTURES if PICTURES.exists() else Path.home()
     imgs = [p for p in start.iterdir() if p.suffix.lower() in IMAGE_EXTS] if start.is_dir() else []
     if imgs:
@@ -333,7 +333,7 @@ def build_media(win: Gtk.ApplicationWindow, _app) -> None:
     box.set_margin_top(14); box.set_margin_bottom(14)
     box.set_margin_start(14); box.set_margin_end(14)
     win.set_child(box)
-    box.append(_title(" مشغّل الوسائط"))
+    box.append(_title(" Media Player"))
 
     video = Gtk.Video()
     video.set_vexpand(True)
@@ -344,7 +344,7 @@ def build_media(win: Gtk.ApplicationWindow, _app) -> None:
     box.append(controls)
 
     def choose(_b):
-        dlg = Gtk.FileDialog(); dlg.set_title("اختر صوتاً أو فيديو")
+        dlg = Gtk.FileDialog(); dlg.set_title("Choose an audio or video file")
         f = Gtk.FileFilter(); f.add_mime_type("audio/*"); f.add_mime_type("video/*")
         dlg.set_default_filter(f)
         dlg.open(win, None, on_file)
@@ -358,11 +358,11 @@ def build_media(win: Gtk.ApplicationWindow, _app) -> None:
             video.set_file(file)
             video.play()
 
-    b = Gtk.Button(label="فتح ملف وسائط")
+    b = Gtk.Button(label="Open Media File")
     b.add_css_class("primary"); b.connect("clicked", choose)
     box.append(b)
     hint = Gtk.Label(xalign=0); hint.add_css_class("muted")
-    hint.set_text("يعتمد على GStreamer المدمج في GTK4 — لا خدمة خلفية بعد الإغلاق.")
+    hint.set_text("Uses the GStreamer built into GTK4 — no background service after closing.")
     box.append(hint)
 
 
@@ -387,31 +387,31 @@ def build_shot(win: Gtk.ApplicationWindow, _app) -> None:
     box.set_margin_top(20); box.set_margin_bottom(20)
     box.set_margin_start(20); box.set_margin_end(20)
     win.set_child(box)
-    box.append(_title(" لقطات ZDE"))
+    box.append(_title(" ZDE Screenshots"))
 
-    status = Gtk.Label(label="جاهز — تُحفظ في ~/Pictures/Screenshots")
+    status = Gtk.Label(label="Ready — saved to ~/Pictures/Screenshots")
     status.set_wrap(True); status.add_css_class("muted")
     box.append(status)
 
     timer = Gtk.SpinButton.new_with_range(0, 30, 1)
     timer.set_value(0)
     trow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-    trow.append(Gtk.Label(label="مؤقت (ثوانٍ):")); trow.append(timer)
+    trow.append(Gtk.Label(label="Timer (seconds):")); trow.append(timer)
     box.append(trow)
 
     def do_full():
         ok = _ipc_screenshot()
-        status.set_text("تم إرسال أمر اللقطة " if ok else "تعذّر الاتصال بالمركّب — شغّل ZDE أولاً.")
+        status.set_text("Screenshot command sent " if ok else "Could not connect to the compositor — start ZDE first.")
 
     def full(_b):
         delay = int(timer.get_value())
         if delay <= 0:
             do_full()
         else:
-            status.set_text(f"بعد {delay} ثانية…")
+            status.set_text(f"In {delay} seconds…")
             GLib.timeout_add_seconds(delay, lambda: (do_full(), False)[1])
 
-    b1 = Gtk.Button(label="لقطة الشاشة كاملة")
+    b1 = Gtk.Button(label="Capture Full Screen")
     b1.add_css_class("primary"); b1.connect("clicked", full)
     box.append(b1)
 
@@ -421,29 +421,29 @@ def build_shot(win: Gtk.ApplicationWindow, _app) -> None:
             PICTURES.mkdir(parents=True, exist_ok=True)
             run_foot(f"grim -g \"$(slurp)\" {out}")
         else:
-            status.set_text("تحديد المنطقة يحتاج grim + slurp (Wayland). ثبّتهما من المستودعات.")
+            status.set_text("Region selection requires grim + slurp (Wayland). Install them from the repositories.")
 
-    b2 = Gtk.Button(label="منطقة محددة (grim/slurp)")
+    b2 = Gtk.Button(label="Selected Region (grim/slurp)")
     b2.add_css_class("ghost"); b2.connect("clicked", region)
     box.append(b2)
 
     def copy_last(_b):
         if not shutil.which("wl-copy"):
-            status.set_text("wl-copy غير متوفر (wl-clipboard).")
+            status.set_text("wl-copy is not available (wl-clipboard).")
             return
         shots = sorted(PICTURES.glob("zde-*.png"), key=lambda p: p.stat().st_mtime) if PICTURES.exists() else []
         if not shots:
-            status.set_text("لا توجد لقطات بعد.")
+            status.set_text("No screenshots yet.")
             return
         with open(shots[-1], "rb") as f:
             subprocess.Popen(["wl-copy"], stdin=f)
-        status.set_text("نُسخت آخر لقطة للحافظة ")
+        status.set_text("Latest screenshot copied to clipboard ")
 
-    b3 = Gtk.Button(label="نسخ آخر لقطة للحافظة")
+    b3 = Gtk.Button(label="Copy Last Screenshot to Clipboard")
     b3.add_css_class("ghost"); b3.connect("clicked", copy_last)
     box.append(b3)
 
-    b4 = Gtk.Button(label="فتح مجلد اللقطات")
+    b4 = Gtk.Button(label="Open Screenshots Folder")
     b4.add_css_class("ghost")
     b4.connect("clicked", lambda _b: subprocess.Popen(["xdg-open", str(PICTURES)],
               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))

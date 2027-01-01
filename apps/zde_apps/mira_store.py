@@ -1,0 +1,830 @@
+"""Mira Store — unified software center for MiraOS.
+
+The store detects the running distribution and hardware, then installs any
+application through the best available source in this order:
+
+    native distro packages (pacman / dnf / apt)
+      -> Arch User Repository (yay)
+      -> Flatpak (Flathub, user scope)
+      -> Snap
+      -> AppImage (downloaded into ~/Applications)
+
+It also manages the Windows compatibility layer (Wine / Proton / Lutris)
+and the Android layer (Waydroid), and wires AB Download Manager into Brave
+through a managed browser policy.
+
+Every long operation runs on a worker thread; UI updates hop back to the
+GTK main loop through GLib.idle_add. Comments in this module are English
+by project policy; user-facing strings are English (i18n lives in the shell).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import platform
+import shutil
+import subprocess
+import threading
+import urllib.request
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+from gi.repository import GLib, Gtk  # noqa: E402
+
+from .common import run_foot  # noqa: E402
+
+STATE_DIR = Path.home() / ".config" / "miraos"
+STATE_FILE = STATE_DIR / "store-state.json"
+APPIMAGE_DIR = Path.home() / "Applications"
+FLATHUB_REMOTE = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+ABDM_EXTENSION_ID = "bbobopahenonfdgjgaleledndnnfhooj"
+ABDM_POLICY_PATH = "/etc/brave/policies/managed/miraos-abdm.json"
+
+
+# --------------------------------------------------------------------------- #
+# System detection
+# --------------------------------------------------------------------------- #
+def detect_system() -> dict:
+    """Return distribution family, hardware summary and virtualization."""
+    info: dict = {
+        "distro": "unknown",
+        "family": "unknown",
+        "pretty": platform.platform(),
+        "ram_gb": 0.0,
+        "cpu": platform.processor() or "x86_64",
+        "gpu": "",
+        "is_vm": False,
+        "virt": "none",
+        "backends": [],
+    }
+
+    os_release: dict[str, str] = {}
+    try:
+        for line in Path("/etc/os-release").read_text().splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                os_release[k] = v.strip().strip('"')
+    except OSError:
+        pass
+    info["distro"] = os_release.get("ID", "unknown")
+    info["pretty"] = os_release.get("PRETTY_NAME", info["pretty"])
+    id_like = os_release.get("ID_LIKE", "")
+    ids = {info["distro"], *id_like.split()}
+    if {"arch", "manjaro", "endeavouros", "cachyos"} & ids:
+        info["family"] = "arch"
+    elif {"fedora", "rhel", "centos", "nobara", "almalinux"} & ids:
+        info["family"] = "fedora"
+    elif {"debian", "ubuntu", "linuxmint", "pop", "zorin"} & ids:
+        info["family"] = "debian"
+
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemTotal:"):
+                kb = int(line.split()[1])
+                info["ram_gb"] = round(kb / 1024 / 1024, 1)
+                break
+    except (OSError, ValueError, IndexError):
+        pass
+
+    try:
+        lspci = subprocess.run(["lspci"], capture_output=True, text=True, timeout=4)
+        for line in lspci.stdout.splitlines():
+            if "VGA" in line or "3D controller" in line:
+                info["gpu"] = line.split(":", 2)[-1].strip()
+                break
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    try:
+        virt = subprocess.run(
+            ["systemd-detect-virt"], capture_output=True, text=True, timeout=4
+        )
+        name = virt.stdout.strip()
+        if name and name != "none":
+            info["is_vm"] = True
+            info["virt"] = name
+    except (OSError, subprocess.SubprocessError):
+        if Path("/proc/cpuinfo").exists():
+            try:
+                cpuinfo = Path("/proc/cpuinfo").read_text()
+                if "hypervisor" in cpuinfo:
+                    info["is_vm"] = True
+                    info["virt"] = "virtual-machine"
+            except OSError:
+                pass
+
+    for backend, binary in (
+        ("pacman", "pacman"),
+        ("yay", "yay"),
+        ("dnf", "dnf"),
+        ("apt", "apt-get"),
+        ("flatpak", "flatpak"),
+        ("snap", "snap"),
+    ):
+        if shutil.which(binary):
+            info["backends"].append(backend)
+    return info
+
+
+# --------------------------------------------------------------------------- #
+# Catalog
+# --------------------------------------------------------------------------- #
+# Each entry maps a stable app id to package names per backend. A backend
+# value of None means "not packaged this way"; the planner skips it.
+CATALOG: list[dict] = [
+    {
+        "id": "brave",
+        "external_repo": True, "name": "Brave Browser", "icon": "brave-browser",
+        "desc": "Privacy-first Chromium browser with built-in ad blocking.",
+        "cat": "Internet",
+        "pkgs": {"aur": "brave-bin", "dnf": "brave-browser", "apt": "brave-browser",
+                 "flatpak": "com.brave.Browser", "snap": "brave"},
+    },
+    {
+        "id": "abdm", "name": "AB Download Manager", "icon": "ab-download-manager",
+        "desc": "Fast open-source download manager with browser integration.",
+        "cat": "Internet", "special": "abdm",
+        "pkgs": {"aur": "ab-download-manager-bin", "flatpak": None},
+    },
+    {
+        "id": "firefox", "name": "Firefox", "icon": "firefox",
+        "desc": "The independent, open-source web browser.",
+        "cat": "Internet",
+        "pkgs": {"pacman": "firefox", "dnf": "firefox", "apt": "firefox-esr",
+                 "flatpak": "org.mozilla.firefox", "snap": "firefox"},
+    },
+    {
+        "id": "vscode",
+        "external_repo": True, "name": "Visual Studio Code", "icon": "com.visualstudio.code",
+        "desc": "Code editor with extensions, debugging and Git.",
+        "cat": "Development",
+        "pkgs": {"aur": "visual-studio-code-bin", "dnf": "code",
+                 "flatpak": "com.visualstudio.code", "snap": "code --classic"},
+    },
+    {
+        "id": "git", "name": "Git", "icon": "git",
+        "desc": "Distributed version control system.",
+        "cat": "Development",
+        "pkgs": {"pacman": "git", "dnf": "git", "apt": "git", "flatpak": None},
+    },
+    {
+        "id": "vlc", "name": "VLC Media Player", "icon": "vlc",
+        "desc": "Plays every audio and video format without extra codecs.",
+        "cat": "Media",
+        "pkgs": {"pacman": "vlc", "dnf": "vlc", "apt": "vlc",
+                 "flatpak": "org.videolan.VLC", "snap": "vlc"},
+    },
+    {
+        "id": "obs", "name": "OBS Studio", "icon": "com.obsproject.Studio",
+        "desc": "Live streaming and screen recording studio.",
+        "cat": "Media",
+        "pkgs": {"pacman": "obs-studio", "dnf": "obs-studio", "apt": "obs-studio",
+                 "flatpak": "com.obsproject.Studio", "snap": "obs-studio"},
+    },
+    {
+        "id": "gimp", "name": "GIMP", "icon": "gimp",
+        "desc": "Professional image editing and digital painting.",
+        "cat": "Graphics",
+        "pkgs": {"pacman": "gimp", "dnf": "gimp", "apt": "gimp",
+                 "flatpak": "org.gimp.GIMP", "snap": "gimp"},
+    },
+    {
+        "id": "inkscape", "name": "Inkscape", "icon": "org.inkscape.Inkscape",
+        "desc": "Vector graphics editor (SVG-first).",
+        "cat": "Graphics",
+        "pkgs": {"pacman": "inkscape", "dnf": "inkscape", "apt": "inkscape",
+                 "flatpak": "org.inkscape.Inkscape"},
+    },
+    {
+        "id": "libreoffice", "name": "LibreOffice", "icon": "libreoffice-writer",
+        "desc": "Full office suite: Writer, Calc, Impress and more.",
+        "cat": "Office",
+        "pkgs": {"pacman": "libreoffice-fresh", "dnf": "libreoffice",
+                 "apt": "libreoffice", "flatpak": "org.libreoffice.LibreOffice",
+                 "snap": "libreoffice"},
+    },
+    {
+        "id": "telegram", "name": "Telegram Desktop", "icon": "org.telegram.desktop",
+        "desc": "Fast, secure messaging with cloud sync.",
+        "cat": "Internet",
+        "pkgs": {"pacman": "telegram-desktop", "dnf": "telegram-desktop",
+                 "flatpak": "org.telegram.desktop", "snap": "telegram-desktop"},
+    },
+    {
+        "id": "discord",
+        "external_repo": True, "name": "Discord", "icon": "com.discordapp.Discord",
+        "desc": "Voice, video and text for communities and gaming.",
+        "cat": "Internet",
+        "pkgs": {"aur": "discord", "flatpak": "com.discordapp.Discord",
+                 "snap": "discord"},
+    },
+    {
+        "id": "spotify",
+        "external_repo": True, "name": "Spotify", "icon": "com.spotify.Client",
+        "desc": "Music and podcasts streaming client.",
+        "cat": "Media",
+        "pkgs": {"aur": "spotify", "flatpak": "com.spotify.Client",
+                 "snap": "spotify"},
+    },
+    {
+        "id": "steam", "name": "Steam", "icon": "steam",
+        "desc": "Gaming platform and Proton compatibility.",
+        "cat": "Gaming",
+        "pkgs": {"pacman": "steam", "dnf": "steam", "apt": "steam-installer",
+                 "flatpak": "com.valvesoftware.Steam"},
+    },
+    {
+        "id": "lutris", "name": "Lutris", "icon": "net.lutris.Lutris",
+        "desc": "Unified launcher for Windows and retro games.",
+        "cat": "Windows",
+        "pkgs": {"pacman": "lutris", "dnf": "lutris", "apt": "lutris",
+                 "flatpak": "net.lutris.Lutris"},
+    },
+    {
+        "id": "wine", "name": "Wine", "icon": "wine",
+        "desc": "Run Windows applications and games on Linux.",
+        "cat": "Windows",
+        "pkgs": {"pacman": "wine wine-mono wine-gecko winetricks",
+                 "dnf": "wine wine-mono", "apt": "wine64 winetricks",
+                 "flatpak": None},
+    },
+    {
+        "id": "waydroid", "name": "Waydroid", "icon": "waydroid",
+        "desc": "Run Android apps in native containers on Wayland.",
+        "cat": "Android",
+        "pkgs": {"aur": "waydroid", "pacman": "waydroid",
+                 "dnf": "waydroid", "apt": "waydroid"},
+    },
+    {
+        "id": "vlc-codecs", "name": "Media Codecs (full)", "icon": "multimedia-codec",
+        "desc": "H.264/H.265 and proprietary media codecs.",
+        "cat": "Media",
+        "pkgs": {"pacman": "gst-plugins-bad gst-plugins-ugly ffmpeg",
+                 "dnf": "gstreamer1-plugins-bad-free gstreamer1-plugins-ugly-free ffmpeg",
+                 "apt": "ubuntu-restricted-extras"},
+    },
+    {
+        "id": "vm-guest", "name": "Virtual Machine Guest Tools", "icon": "spice-vdagent",
+        "desc": "Clipboard, resize and shared folders for QEMU/VirtualBox/VMware.",
+        "cat": "System", "only_vm": True,
+        "pkgs": {"pacman": "qemu-guest-agent spice-vdagent virtualbox-guest-utils",
+                 "dnf": "qemu-guest-agent spice-vdagent",
+                 "apt": "qemu-guest-agent spice-vdagent virtualbox-guest-utils"},
+    },
+    {
+        "id": "flatpak", "name": "Flatpak + Flathub", "icon": "flatpak",
+        "desc": "Universal apps and the Flathub repository.",
+        "cat": "System",
+        "pkgs": {"pacman": "flatpak", "dnf": "flatpak", "apt": "flatpak"},
+    },
+]
+
+CATEGORIES = ["Discover", "Internet", "Development", "Media", "Graphics",
+              "Office", "Gaming", "Windows", "Android", "System"]
+
+
+# --------------------------------------------------------------------------- #
+# Persistent state (AppImage installs and user choices)
+# --------------------------------------------------------------------------- #
+def load_state() -> dict:
+    try:
+        return json.loads(STATE_FILE.read_text("utf-8"))
+    except (OSError, ValueError):
+        return {"appimages": {}}
+
+
+def save_state(state: dict) -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    STATE_FILE.write_text(json.dumps(state, indent=2), "utf-8")
+
+
+# --------------------------------------------------------------------------- #
+# Install planning and command building
+# --------------------------------------------------------------------------- #
+def plan_install(app: dict, system: dict) -> tuple[str, str] | None:
+    """Return (backend, package-spec) for the best available source."""
+    pkgs = app.get("pkgs", {})
+    family = system["family"]
+    # Apps whose native package lives in a third-party repository are more
+    # reliable from Flathub on non-Arch systems (no extra repo setup needed).
+    if (
+        family != "arch"
+        and app.get("external_repo")
+        and "flatpak" in system["backends"]
+        and pkgs.get("flatpak")
+    ):
+        return "flatpak", pkgs["flatpak"]
+    order: list[str] = []
+    if family == "arch":
+        order = ["pacman", "aur", "flatpak", "snap"]
+    elif family == "fedora":
+        order = ["dnf", "flatpak", "snap"]
+    elif family == "debian":
+        order = ["apt", "flatpak", "snap"]
+    else:
+        order = ["flatpak", "snap"]
+    for backend in order:
+        spec = pkgs.get(backend)
+        if spec and (backend in system["backends"] or backend in ("aur",)):
+            if backend == "aur" and "yay" not in system["backends"]:
+                continue
+            return backend, spec
+    # AppImage fallback for apps that publish one.
+    if app.get("special") == "abdm":
+        return "appimage", "ab-download-manager"
+    return None
+
+
+def build_command(backend: str, spec: str) -> list[str]:
+    """Build the argv executed through a shell (pkexec handles auth)."""
+    if backend == "pacman":
+        return ["pkexec", "pacman", "-S", "--needed", "--noconfirm", *spec.split()]
+    if backend == "aur":
+        # AUR builds must run as the normal user; foot shows build output.
+        inner = f"yay -S --needed --noconfirm {spec}"
+        return ["foot", "-e", "bash", "-lc", inner]
+    if backend == "dnf":
+        return ["pkexec", "dnf", "install", "-y", *spec.split()]
+    if backend == "apt":
+        return ["pkexec", "apt-get", "install", "-y", *spec.split()]
+    if backend == "flatpak":
+        return ["flatpak", "install", "-y", "--user", "flathub", spec]
+    if backend == "snap":
+        return ["pkexec", "snap", "install", *spec.split()]
+    return ["true"]
+
+
+def is_installed(app: dict, system: dict, state: dict) -> bool:
+    if app["id"] in state.get("appimages", {}):
+        return True
+    for cmd in (app.get("pkgs", {}).get("pacman") or "").split():
+        if shutil.which(cmd):
+            return True
+    for cmd in (app.get("pkgs", {}).get("dnf") or "").split():
+        if shutil.which(cmd):
+            return True
+    flatpak_id = app.get("pkgs", {}).get("flatpak")
+    if flatpak_id and shutil.which("flatpak"):
+        try:
+            out = subprocess.run(
+                ["flatpak", "list", "--user", "--app", "--columns=application"],
+                capture_output=True, text=True, timeout=6,
+            )
+            if flatpak_id in out.stdout:
+                return True
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return False
+
+
+# --------------------------------------------------------------------------- #
+# AppImage handling (AB Download Manager and generic GitHub projects)
+# --------------------------------------------------------------------------- #
+def install_abdm_appimage(report) -> tuple[bool, str]:
+    """Download the latest AB Download Manager AppImage from GitHub."""
+    try:
+        req = urllib.request.Request(
+            "https://api.github.com/repos/amir1376/ab-download-manager/releases/latest",
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "MiraStore/2.0"},
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            release = json.loads(resp.read().decode("utf-8"))
+        asset_url = None
+        asset_name = "ABDownloadManager.AppImage"
+        for asset in release.get("assets", []):
+            name = asset.get("name", "")
+            if name.lower().endswith(".appimage") and (
+                "x86_64" in name or "amd64" in name or "x64" in name
+            ):
+                asset_url = asset["browser_download_url"]
+                asset_name = name
+                break
+        if asset_url is None:
+            for asset in release.get("assets", []):
+                if asset.get("name", "").lower().endswith(".appimage"):
+                    asset_url = asset["browser_download_url"]
+                    asset_name = asset["name"]
+                    break
+        if asset_url is None:
+            return False, "No AppImage asset found in the latest release."
+
+        APPIMAGE_DIR.mkdir(parents=True, exist_ok=True)
+        target = APPIMAGE_DIR / asset_name
+        report(f"Downloading {asset_name}…")
+        with urllib.request.urlopen(asset_url, timeout=120) as src, open(target, "wb") as dst:
+            total = int(src.headers.get("Content-Length", 0))
+            done = 0
+            while True:
+                chunk = src.read(1 << 16)
+                if not chunk:
+                    break
+                dst.write(chunk)
+                done += len(chunk)
+                if total:
+                    report(f"Downloading… {done * 100 // total}%")
+        target.chmod(0o755)
+
+        desktop = Path.home() / ".local/share/applications/ab-download-manager.desktop"
+        desktop.parent.mkdir(parents=True, exist_ok=True)
+        desktop.write_text(
+            "[Desktop Entry]\nType=Application\nName=AB Download Manager\n"
+            "Comment=Download manager (Mira Store AppImage)\n"
+            f"Exec={target}\nIcon=ab-download-manager\nTerminal=false\n"
+            "Categories=Network;FileTransfer;\n",
+            "utf-8",
+        )
+        state = load_state()
+        state.setdefault("appimages", {})["abdm"] = str(target)
+        save_state(state)
+        return True, f"Installed to {target}"
+    except (OSError, ValueError, KeyError) as exc:
+        return False, f"AppImage install failed: {exc}"
+
+
+def configure_brave_abdm_policy() -> tuple[bool, str]:
+    """Write the managed Brave policy that force-installs the ABDM extension."""
+    policy = {
+        "ExtensionInstallForcelist": [
+            f"{ABDM_EXTENSION_ID};https://clients2.google.com/service/update2/crx"
+        ],
+        "ExtensionInstallSources": [
+            "https://abdownloadmanager.com/*",
+            "https://chromewebstore.google.com/*",
+        ],
+        "DownloadRestrictions": 0,
+    }
+    payload = json.dumps(policy, indent=2)
+    # pkexec writes the root-owned policy path through tee.
+    cmd = (
+        "mkdir -p /etc/brave/policies/managed && "
+        f"cat > {ABDM_POLICY_PATH} <<'JSON'\n{payload}\nJSON\n"
+        "chmod 644 " + ABDM_POLICY_PATH
+    )
+    try:
+        p = subprocess.run(["pkexec", "bash", "-c", cmd], timeout=120)
+        if p.returncode == 0:
+            return True, "Brave policy installed. Restart Brave; the AB DM extension appears automatically."
+        return False, "Policy installation cancelled or failed (authentication required)."
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, f"Policy error: {exc}"
+
+
+# --------------------------------------------------------------------------- #
+# GTK UI
+# --------------------------------------------------------------------------- #
+def build_store(win: Gtk.ApplicationWindow, _app) -> None:
+    system = detect_system()
+    state = load_state()
+
+    root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+    root.set_margin_top(14); root.set_margin_bottom(14)
+    root.set_margin_start(16); root.set_margin_end(16)
+    win.set_child(root)
+
+    # Header: title + detected system profile.
+    head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+    title = Gtk.Label(label="Mira Store")
+    title.add_css_class("h1"); title.set_xalign(0)
+    head.append(title)
+    head.set_hexpand(True)
+    profile = Gtk.Label(xalign=1)
+    vm = " · VM" if system["is_vm"] else ""
+    profile.set_markup(
+        f"<span size='small' alpha='70%'>{GLib.markup_escape_text(system['pretty'])}"
+        f" · {system['ram_gb']} GB RAM{vm}</span>"
+    )
+    head.append(profile)
+    root.append(head)
+
+    # Search + category bar.
+    search = Gtk.SearchEntry()
+    search.set_placeholder_text("Search apps, tools, runtimes…")
+    root.append(search)
+
+    cat_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+    cat_bar.set_hexpand(True)
+    root.append(cat_bar)
+
+    # Progress + status + output.
+    progress = Gtk.ProgressBar()
+    progress.set_visible(False)
+    progress.set_show_text(True)
+    root.append(progress)
+    status = Gtk.Label(xalign=0)
+    status.add_css_class("muted")
+    status.set_text(
+        "Sources: " + (", ".join(system["backends"]) or "none detected")
+        + (" · virtual machine optimizations available" if system["is_vm"] else "")
+    )
+    root.append(status)
+
+    output_view = Gtk.TextView()
+    output_view.set_editable(False)
+    output_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+    output_view.set_monospace(True)
+    output_view.set_top_margin(6); output_view.set_bottom_margin(6)
+    out_scroll = Gtk.ScrolledWindow()
+    out_scroll.set_min_content_height(110)
+    out_scroll.set_max_content_height(160)
+    out_scroll.set_child(output_view)
+    out_revealer = Gtk.Revealer()
+    out_revealer.set_reveal_child(False)
+    out_revealer.set_child(out_scroll)
+    root.append(out_revealer)
+    out_buffer = output_view.get_buffer()
+
+    def append_output(text: str) -> None:
+        out_buffer.insert(out_buffer.get_end_iter(), text + "\n")
+
+    pulse_id = {"id": 0}
+
+    def set_busy(busy: bool, text: str = "") -> None:
+        progress.set_visible(busy)
+        if busy:
+            progress.set_fraction(0.08)
+            progress.set_text(text or "Working…")
+            if not pulse_id["id"]:
+                pulse_id["id"] = GLib.timeout_add(120, _pulse)
+        else:
+            if pulse_id["id"]:
+                GLib.source_remove(pulse_id["id"]); pulse_id["id"] = 0
+            progress.set_fraction(1.0)
+            progress.set_text(text)
+
+    def _pulse() -> bool:
+        progress.pulse()
+        return True
+
+    # Main split: category rail + card list.
+    body = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+    body.set_vexpand(True)
+    root.append(body)
+
+    rail = Gtk.ListBox()
+    rail.add_css_class("zde-app-list")
+    rail.set_size_request(150, -1)
+    rail_rows: dict[str, Gtk.ListBoxRow] = {}
+    for cat in CATEGORIES:
+        row = Gtk.ListBoxRow()
+        row.set_child(Gtk.Label(label=cat, xalign=0))
+        row._cat = cat  # type: ignore[attr-defined]
+        rail.append(row)
+        rail_rows[cat] = row
+    rail.select_row(rail_rows["Discover"])
+    rail_frame = Gtk.Frame(); rail_frame.add_css_class("card")
+    rail_frame.set_child(rail)
+    body.append(rail_frame)
+
+    list_box = Gtk.ListBox()
+    list_box.add_css_class("zde-app-list")
+    list_box.set_selection_mode(Gtk.SelectionMode.NONE)
+    scroll = Gtk.ScrolledWindow()
+    scroll.set_hexpand(True); scroll.set_vexpand(True)
+    scroll.set_child(list_box)
+    cards_frame = Gtk.Frame(); cards_frame.add_css_class("card")
+    cards_frame.set_child(scroll)
+    body.append(cards_frame)
+
+    current_cat = {"name": "Discover"}
+    query = {"text": ""}
+
+    def _icon(name: str) -> Gtk.Image:
+        theme = Gtk.IconTheme.get_for_display(win.get_display())
+        if theme.has_icon(name):
+            return Gtk.Image.new_from_icon_name(name)
+        return Gtk.Image.new_from_icon_name("application-x-executable-symbolic")
+
+    def run_install(app: dict, source_override: str | None = None) -> None:
+        plan = None
+        if source_override:
+            spec = app.get("pkgs", {}).get(source_override)
+            if spec:
+                plan = (source_override, spec)
+        if plan is None:
+            plan = plan_install(app, system)
+        if plan is None:
+            # Last-resort AppImage for AB DM.
+            if app.get("special") == "abdm":
+                plan = ("appimage", "ab-download-manager")
+            else:
+                status.set_text("No compatible source found for this system.")
+                return
+        backend, spec = plan
+        status.set_text(f"{app['name']}: installing via {backend}…")
+        append_output(f"$ mira-store install {app['id']}  [{backend}:{spec}]")
+        set_busy(True, f"Installing {app['name']} via {backend}…")
+        out_revealer.set_reveal_child(True)
+
+        def worker():
+            ok, msg = False, ""
+            try:
+                if backend == "appimage" and spec == "ab-download-manager":
+                    def report(line: str):
+                        GLib.idle_add(lambda: (append_output(line), False)[1])
+                    ok, msg = install_abdm_appimage(report)
+                else:
+                    argv = build_command(backend, spec)
+                    proc = subprocess.run(argv, capture_output=True, text=True, timeout=1800)
+                    ok = proc.returncode == 0
+                    msg = (proc.stdout or "")[-400:] + (proc.stderr or "")[-400:]
+            except subprocess.TimeoutExpired:
+                msg = "Operation timed out."
+            except OSError as exc:
+                msg = str(exc)
+
+            def done():
+                set_busy(False, "Installed" if ok else "Failed")
+                status.set_text(("✓ " if ok else "✗ ") + f"{app['name']}: {msg[-140:]}")
+                append_output(msg.strip() or ("Done." if ok else "Failed."))
+                refresh()
+                return False
+            GLib.idle_add(done)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def run_remove(app: dict) -> None:
+        plan = plan_install(app, system)
+        if not plan:
+            return
+        backend, spec = plan
+        if app["id"] in state.get("appimages", {}):
+            path = Path(state["appimages"].pop(app["id"]))
+            save_state(state)
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            refresh()
+            return
+        if backend == "flatpak":
+            argv = ["flatpak", "uninstall", "--user", "-y", spec]
+        elif backend == "pacman":
+            argv = ["pkexec", "pacman", "-Rns", "--noconfirm", *spec.split()]
+        elif backend == "dnf":
+            argv = ["pkexec", "dnf", "remove", "-y", *spec.split()]
+        elif backend == "apt":
+            argv = ["pkexec", "apt-get", "remove", "-y", *spec.split()]
+        else:
+            status.set_text("Removal for this source must be done in its manager.")
+            return
+        set_busy(True, f"Removing {app['name']}…")
+
+        def worker():
+            try:
+                p = subprocess.run(argv, capture_output=True, text=True, timeout=900)
+                msg = (p.stderr or p.stdout or "")[-300:]
+                ok = p.returncode == 0
+            except (OSError, subprocess.SubprocessError) as exc:
+                ok, msg = False, str(exc)
+            GLib.idle_add(lambda: (
+                set_busy(False, "Removed" if ok else "Remove failed"),
+                status.set_text(msg[-140:]), refresh(), False)[3])
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def make_card(app: dict) -> Gtk.ListBoxRow:
+        row = Gtk.ListBoxRow()
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        box.set_margin_top(8); box.set_margin_bottom(8)
+        box.set_margin_start(10); box.set_margin_end(10)
+        row.set_child(box)
+
+        icon = _icon(app.get("icon", "mira-store"))
+        icon.set_pixel_size(40)
+        box.append(icon)
+
+        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        texts.set_hexpand(True)
+        name = Gtk.Label(xalign=0); name.set_markup(f"<b>{GLib.markup_escape_text(app['name'])}</b>")
+        desc = Gtk.Label(xalign=0); desc.set_text(app["desc"])
+        desc.add_css_class("muted"); desc.set_wrap(True)
+        texts.append(name); texts.append(desc)
+
+        plan = plan_install(app, system)
+        source_name = plan[0] if plan else "appimage"
+        meta = Gtk.Label(xalign=0)
+        meta.set_markup(f"<span size='small' alpha='65%'>source: {source_name}</span>")
+        texts.append(meta)
+        box.append(texts)
+
+        installed = is_installed(app, system, state)
+        if installed:
+            btn = Gtk.Button(label="Remove")
+            btn.add_css_class("ghost")
+            btn.connect("clicked", lambda _b, a=app: run_remove(a))
+        else:
+            btn = Gtk.Button(label="Install")
+            btn.add_css_class("primary")
+            btn.connect("clicked", lambda _b, a=app: run_install(a))
+        box.append(btn)
+
+        # Source override menu.
+        menu = Gtk.MenuButton()
+        menu.set_icon_name("view-more-symbolic")
+        pop = Gtk.Popover()
+        pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        pop_box.set_margin_top(6); pop_box.set_margin_bottom(6)
+        pop_box.set_margin_start(6); pop_box.set_margin_end(6)
+        for backend in ("pacman", "aur", "dnf", "apt", "flatpak", "snap"):
+            spec = app.get("pkgs", {}).get(backend)
+            if spec:
+                b = Gtk.Button(label=f"Install via {backend}")
+                b.add_css_class("ghost")
+                b.connect("clicked", lambda _b, a=app, src=backend: (pop.popdown(), run_install(a, src)))
+                pop_box.append(b)
+        if app.get("special") == "abdm":
+            b = Gtk.Button(label="Install AppImage (GitHub)")
+            b.add_css_class("ghost")
+            b.connect("clicked", lambda _b, a=app: (pop.popdown(), run_install(a, "appimage")))
+            pop_box.append(b)
+        pop.set_child(pop_box)
+        menu.set_popover(pop)
+        box.append(menu)
+        return row
+
+    def clear_list() -> None:
+        child = list_box.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            list_box.remove(child)
+            child = nxt
+
+    def refresh() -> None:
+        clear_list()
+        q = query["text"].casefold()
+        cat = current_cat["name"]
+        for app in CATALOG:
+            if cat != "Discover" and app["cat"] != cat:
+                continue
+            if app.get("only_vm") and not system["is_vm"] and cat == "Discover":
+                continue
+            if q and q not in (app["name"] + " " + app["desc"] + " " + app["id"]).casefold():
+                continue
+            list_box.append(make_card(app))
+        if list_box.get_first_child() is None:
+            empty = Gtk.Label(label="No matching apps.")
+            empty.add_css_class("muted")
+            list_box.append(empty)
+
+    def on_search(entry: Gtk.SearchEntry) -> None:
+        query["text"] = entry.get_text()
+        refresh()
+
+    def on_cat(_lb, row: Gtk.ListBoxRow) -> None:
+        current_cat["name"] = row._cat  # type: ignore[attr-defined]
+        refresh()
+
+    search.connect("search-changed", on_search)
+    rail.connect("row-activated", on_cat)
+
+    # ---- Special tooling cards (Wine / Waydroid / Brave integration) ------ #
+    tools = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    tools.set_margin_top(4)
+
+    def tool_button(label: str, cb, style: str = "ghost") -> Gtk.Button:
+        b = Gtk.Button(label=label)
+        b.add_css_class(style)
+        b.connect("clicked", cb)
+        tools.append(b)
+        return b
+
+    def wine_init(_b):
+        prefix = Path.home() / ".local/share/miraos/wine"
+        prefix.mkdir(parents=True, exist_ok=True)
+        run_foot(f"export WINEPREFIX={prefix}; wineboot -i && echo Wine prefix ready")
+
+    def wine_run_exe(_b):
+        dialog = Gtk.FileDialog(title="Select a Windows executable")
+        def opened(_d, result):
+            try:
+                f = dialog.open_finish(result)
+                if f and f.get_path():
+                    prefix = Path.home() / ".local/share/miraos/wine"
+                    run_foot(f"export WINEPREFIX={prefix}; wine {f.get_path()!r}")
+            except GLib.Error:
+                pass
+        dialog.open(win, None, opened)
+
+    def waydroid_init(_b):
+        run_foot("pkexec waydroid init && waydroid session start")
+
+    def waydroid_ui(_b):
+        subprocess.Popen(["waydroid", "show-full-ui"], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def brave_policy(_b):
+        ok, msg = configure_brave_abdm_policy()
+        status.set_text(msg)
+        append_output(msg)
+
+    tool_button("Initialize Wine", wine_init)
+    tool_button("Run .exe with Wine", wine_run_exe)
+    tool_button("Initialize Waydroid", waydroid_init)
+    tool_button("Open Android UI", waydroid_ui)
+    tool_button("Brave + AB DM integration", brave_policy, "primary")
+    root.append(tools)
+
+    refresh()

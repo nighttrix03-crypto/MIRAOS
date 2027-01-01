@@ -1,4 +1,4 @@
-"""تحميل الثيم: ملف ألوان (@define-color) + ورقة الأنماط الموحدة app.css."""
+"""Theme loading: a color file (@define-color) plus the unified app.css stylesheet."""
 
 from __future__ import annotations
 

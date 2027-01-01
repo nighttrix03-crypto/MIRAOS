@@ -1,8 +1,9 @@
-"""Mira AI — مساعد ذكي خفيف لواجهة MiraOS/ZDE (Google Gemini 2.5 Flash).
+"""Mira AI — a lightweight smart assistant for the MiraOS/ZDE interface (Google Gemini 2.5 Flash).
 
-تصميم Material 3 بدون إيموجيات؛ كل مكالمة شبكة في خيط منفصل (urllib.request)
- فلا تحجب واجهة GTK. المفتاح يُحفظ في ~/.config/miraos/ai.json وصلاحيته
- 600 للملف. عند اقتراح أوامر طرفية يظهر زر "Run in Terminal" تحت الرسالة.
+Material 3 design without emojis; every network call runs in a separate thread
+(urllib.request) so it never blocks the GTK interface. The key is stored in
+~/.config/miraos/ai.json with file permissions 600. When terminal commands are
+suggested, a "Run in Terminal" button appears beneath the message.
 """
 
 from __future__ import annotations
@@ -56,7 +57,7 @@ _CSS = b"""
 
 
 # --------------------------------------------------------------------------- #
-# حفظ مفتاح API
+# API key storage
 # --------------------------------------------------------------------------- #
 def load_api_key() -> str | None:
     try:
@@ -79,7 +80,7 @@ def save_api_key(key: str) -> None:
 
 
 def _open_key_dialog(win: Gtk.ApplicationWindow, on_saved) -> None:
-    """حوار مودال لإدخال/تحديث مفتاح Google API Key."""
+    """Modal dialog for entering/updating the Google API key."""
     dlg = Gtk.Window(transient_for=win, modal=True, decorated=False)
     dlg.add_css_class("zde-app")
     dlg.set_default_size(380, -1)
@@ -127,7 +128,7 @@ def _open_key_dialog(win: Gtk.ApplicationWindow, on_saved) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# استخراج الأوامر من رد المساعد
+# Extracting commands from the assistant reply
 # --------------------------------------------------------------------------- #
 _FENCE_RE = re.compile(r"```[a-zA-Z]*\n(.+?)```", re.S)
 _CMD_HINT_RE = re.compile(
@@ -139,7 +140,7 @@ _CMD_HINT_RE = re.compile(
 
 
 def extract_command(text: str) -> str | None:
-    """يستخرج أمر طرفية واحداً من رد المساعد (كتلة محوصة أو سطر أوامر)."""
+    """Extract a single terminal command from the assistant reply (fenced block or command line)."""
     m = _FENCE_RE.search(text)
     if m:
         return m.group(1).strip()
@@ -151,7 +152,7 @@ def extract_command(text: str) -> str | None:
 
 
 # --------------------------------------------------------------------------- #
-# واجهة المحادثة
+# Chat interface
 # --------------------------------------------------------------------------- #
 def build_mira_ai(win: Gtk.ApplicationWindow, _app) -> None:
     win.set_default_size(480, 640)
@@ -169,7 +170,7 @@ def build_mira_ai(win: Gtk.ApplicationWindow, _app) -> None:
     root.set_margin_start(14); root.set_margin_end(14)
     win.set_child(root)
 
-    # ---- الرأس: العنوان + حالة المفتاح + زر المفتاح ----
+    # ---- Header: title + key status + key button ----
     header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
     titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
     titles.set_hexpand(True)
@@ -193,7 +194,7 @@ def build_mira_ai(win: Gtk.ApplicationWindow, _app) -> None:
     if load_api_key():
         key_chip.set_label("key set")
 
-    # ---- منطقة المحادثة ----
+    # ---- Chat area ----
     scroll = Gtk.ScrolledWindow()
     scroll.set_vexpand(True)
     scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -206,7 +207,7 @@ def build_mira_ai(win: Gtk.ApplicationWindow, _app) -> None:
         adj = scroll.get_vadjustment()
         if adj is not None:
             adj.set_value(adj.get_upper())
-        return False  # مرة واحدة
+        return False  # Run once
 
     def add_bubble(text: str, who: str) -> Gtk.Frame:
         frame = Gtk.Frame()
@@ -221,7 +222,7 @@ def build_mira_ai(win: Gtk.ApplicationWindow, _app) -> None:
         GLib.idle_add(_scroll_end)
         return frame
 
-    # ---- صف الإدخال ----
+    # ---- Input row ----
     input_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
     entry = Gtk.Entry()
     entry.set_placeholder_text("Ask Mira AI…")
@@ -231,7 +232,7 @@ def build_mira_ai(win: Gtk.ApplicationWindow, _app) -> None:
     input_row.append(send_btn)
     root.append(input_row)
 
-    # ---- المحادثة مع النموذج ----
+    # ---- Conversation with the model ----
     history: list[dict] = []
     state = {"busy": False, "think": None}
 

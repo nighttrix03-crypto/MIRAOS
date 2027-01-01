@@ -1,0 +1,37 @@
+{
+  "_comment": "Reference archinstall 4.x configuration for MiraOS. Schema changes between releases; the safest path is the guided `archinstall` TUI or the shipped /usr/local/bin/miraos-install. This file documents the intended choices and can be passed with: archinstall --config user_configuration.json",
+  "version": "2.0.0",
+  "locale_config": {
+    "kb_layout": "us",
+    "sys_encoding": "UTF-8",
+    "sys_language": "en_US"
+  },
+  "network_config": {
+    "type": "nm"
+  },
+  "bootloader": "Grub",
+  "swap": true,
+  "swap_size": "4GiB",
+  "kernels": ["linux"],
+  "packages": [
+    "networkmanager", "bluez", "bluez-utils", "power-profiles-daemon",
+    "gtk4", "gtk4-layer-shell", "python-gobject", "foot", "pipewire",
+    "pipewire-pulse", "wireplumber", "flatpak", "firefox", "wine",
+    "wine-mono", "wine-gecko", "winetricks", "lutris", "waydroid",
+    "qemu-guest-agent", "spice-vdagent", "mesa", "vulkan-intel",
+    "intel-media-driver", "ttf-dejavu", "noto-fonts"
+  ],
+  "services": ["NetworkManager", "bluetooth", "power-profiles-daemon"],
+  "profile_config": {
+    "profile": {
+      "path": "/usr/lib/archinstall/profiles/minimal.py"
+    }
+  },
+  "users": [
+    {
+      "username": "mira",
+      "password": "mira",
+      "sudo": true
+    }
+  ]
+}

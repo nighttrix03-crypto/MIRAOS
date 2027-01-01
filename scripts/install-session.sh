@@ -1,27 +1,28 @@
 #!/usr/bin/env bash
-# تثبيت ZDE كجلسة Wayland في SDDM/GDM (يتطلب root).
+# Install ZDE as a Wayland session in SDDM/GDM (requires root).
 #
 #   ./scripts/install-session.sh
 #
-# يثبّت:
+# Installs:
 #   /usr/local/bin/zde-compositor
 #   /usr/local/bin/zde-session
 #   /usr/local/share/zde/shell/zde_shell/...
 #   /usr/share/wayland-sessions/zde.desktop
 #
-# تنبيه: الدخول الفعلي من SDDM يحتاج خلفية DRM في المُركّب. البناء الحالي
-# winit مخصص للتشغيل المتداخل فوق سطح موجود. راجع README «خارطة الطريق».
+# Warning: actual login from SDDM requires a DRM backend in the compositor. The
+# current winit build is intended for nested operation on top of an existing surface.
+# See the README "Roadmap".
 set -euo pipefail
 
 if [[ "$(id -u)" -ne 0 ]]; then
-  echo "أعد التشغيل بصلاحيات root:  sudo -E $0" >&2
+  echo "Re-run with root privileges:  sudo -E $0" >&2
   exit 1
 fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PREFIX=/usr/local
 
-echo ">> بناء release (CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-3})..."
+echo ">> Building release (CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-3})..."
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
 export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
 nice -n 19 ionice -c3 cargo build --release --manifest-path "$ROOT/compositor/Cargo.toml"
@@ -37,5 +38,5 @@ find "$PREFIX/share/zde/shell" -type d -name __pycache__ -prune -exec rm -rf {} 
 install -Dm644 "$ROOT/session/wayland-sessions/zde.desktop" \
   /usr/share/wayland-sessions/zde.desktop
 
-echo "✅ تم تثبيت جلسة ZDE. ستظهر في SDDM بعد تسجيل الخروج."
-echo "   تذكير: اكتمال الدخول المباشر يتطلب وحدة DRM الخلفية."
+echo "✅ ZDE session installed. It will appear in SDDM after you log out."
+echo "   Reminder: full direct login requires the DRM backend."

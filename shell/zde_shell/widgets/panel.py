@@ -1,7 +1,8 @@
-"""الشريط العلوي — layer-shell أصلي، أو تراجع Standalone عبر عنوان zde-panel.
+"""Top bar — native layer-shell, or standalone fallback via the zde-panel title.
 
-كل عمليات النظام (wpctl/nmcli) إما سريعة ومحددة المهلة، أو تُنفَّذ في خيط
-عامل قصير مع تحديث الواجهة عبر GLib.idle_add، حتى لا تتجمد واجهة GTK.
+All system operations (wpctl/nmcli) are either fast and timeout-bounded, or run
+in a short worker thread with UI updates through GLib.idle_add, so the GTK
+interface never freezes.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ PANEL_HEIGHT = 46
 MAX_WORKSPACES = 5
 
 HAS_LAYER_SHELL = False
-# يُضبط هذا المتغير من نقطة الدخول عند تعذّر LD_PRELOAD الخاص بـ gtk4-layer-shell.
+# This variable is set by the entry point when the gtk4-layer-shell LD_PRELOAD is unavailable.
 if os.environ.get("ZDE_NO_LAYER_SHELL") != "1":
     try:
         gi.require_version("Gtk4LayerShell", "1.0")
@@ -37,7 +38,7 @@ if os.environ.get("ZDE_NO_LAYER_SHELL") != "1":
 
 
 # --------------------------------------------------------------------------- #
-# استعلامات النظام (نقية قدر الإمكان)
+# System queries (as pure as possible)
 # --------------------------------------------------------------------------- #
 def _run(argv: list[str], timeout: float = 2.0) -> tuple[int, str, str]:
     try:
@@ -48,10 +49,10 @@ def _run(argv: list[str], timeout: float = 2.0) -> tuple[int, str, str]:
 
 
 def query_audio() -> tuple[bool, int, str]:
-    """يعيد (muted, volume_percent, detail). أمر خفيف مناسب للاستقصاء الدوري."""
+    """Return (muted, volume_percent, detail). A lightweight command suitable for periodic polling."""
     rc, out, err = _run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], timeout=1.0)
     if rc != 0:
-        # تراجع إلى amixer إن غاب wpctl.
+        # Fall back to amixer if wpctl is missing.
         rc2, out2, _ = _run(["amixer", "sget", "Master"], timeout=1.0)
         if rc2 == 0:
             m = re.search(r"\[(\d+)%\]", out2)
@@ -83,7 +84,7 @@ def toggle_audio_mute() -> None:
 
 
 def query_network() -> tuple[str, str]:
-    """يعيد (kind, label) حيث kind ∈ wifi/ethernet/none/unknown."""
+    """Return (kind, label) where kind is one of wifi/ethernet/none/unknown."""
     rc, out, _ = _run(["nmcli", "-t", "-o", "TYPE,NAME"], timeout=1.2)
     if rc == 0 and out:
         for line in out.splitlines():
@@ -92,7 +93,7 @@ def query_network() -> tuple[str, str]:
                 return "wifi", "Wi-Fi"
             if "ethernet" in low or "ether" in low:
                 return "ethernet", "Ethernet"
-    # حالة الراديو/الاتصال المختصرة
+    # Compact radio/connection status
     rc2, out2, _ = _run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device"], timeout=1.2)
     if rc2 == 0:
         for line in out2.splitlines():
@@ -104,7 +105,7 @@ def query_network() -> tuple[str, str]:
 
 
 def query_wifi_networks() -> list[tuple[str, int, bool]]:
-    """قائمة (SSID, signal, secured). تُستدعى في خيط عامل فقط."""
+    """List of (SSID, signal, secured). Only call from a worker thread."""
     rc, out, _ = _run(
         ["nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list"],
         timeout=4.0,
@@ -113,7 +114,7 @@ def query_wifi_networks() -> list[tuple[str, int, bool]]:
     if rc != 0:
         return nets
     for line in out.splitlines():
-        # nmcli -t يهرب النقطتين العريضتين بـ '\'
+        # nmcli -t escapes literal colons with '\'
         parts = line.split(":")
         if len(parts) < 3:
             continue
@@ -144,7 +145,7 @@ def connect_wifi(ssid: str, password: str | None) -> tuple[bool, str]:
 
 
 # --------------------------------------------------------------------------- #
-# اللوحة
+# Panel
 # --------------------------------------------------------------------------- #
 class Panel(Gtk.ApplicationWindow):
     def __init__(
@@ -177,7 +178,7 @@ class Panel(Gtk.ApplicationWindow):
 
         self.set_decorated(False)
         self.set_resizable(False)
-        # النافذة شفافة؛ الكبسولة الداخلية تحمل الخلفية الزجاجية.
+        # The window is transparent; the inner capsule carries the glass background.
         self.add_css_class("zde-panel-window")
         self.add_css_class("zde-panel")
 
@@ -185,14 +186,17 @@ class Panel(Gtk.ApplicationWindow):
         root.add_css_class("zde-pill")
         self.set_child(root)
 
-        # زر قائمة ابدأ (بعلامة Z)
-        menu_btn = Gtk.Button(label="Z")
+        # Start button: official MiraOS logo mark.
+        menu_btn = Gtk.Button()
         menu_btn.add_css_class("zde-start")
-        menu_btn.set_tooltip_text("قائمة ابدأ / مشغّل التطبيقات (Mod+D)")
+        start_logo = Gtk.Image.new_from_icon_name("miraos-logo")
+        start_logo.set_pixel_size(28)
+        menu_btn.set_child(start_logo)
+        menu_btn.set_tooltip_text("Start Menu / App Launcher (Mod+D)")
         menu_btn.connect("clicked", lambda _b: self.on_open_launcher())
         root.append(menu_btn)
 
-        # حبّة مساحات العمل
+        # Workspace pill
         self.ws_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         self.ws_box.add_css_class("zde-ws-pill")
         root.append(self.ws_box)
@@ -200,25 +204,25 @@ class Panel(Gtk.ApplicationWindow):
         for i in range(max_workspaces):
             btn = Gtk.Button(label=str(i + 1))
             btn.add_css_class("zde-ws")
-            btn.set_tooltip_text(f"مساحة العمل {i + 1} (Mod+{i + 1})")
+            btn.set_tooltip_text(f"Workspace {i + 1} (Mod+{i + 1})")
             btn.connect("clicked", lambda _b, idx=i: self.on_workspace(idx))
             self.ws_buttons.append(btn)
             self.ws_box.append(btn)
         self._set_active_ws(0)
 
-        # زر تبديل التخطيط
+        # Layout toggle button
         self.layout_btn = Gtk.Button(label="▦")
         self.layout_btn.add_css_class("zde-icon-btn")
-        self.layout_btn.set_tooltip_text("تبديل التخطيط (Mod+Space)")
+        self.layout_btn.set_tooltip_text("Toggle layout (Mod+Space)")
         if self.on_toggle_layout is not None:
             self.layout_btn.connect("clicked", lambda _b: self.on_toggle_layout())
         root.append(self.layout_btn)
 
-        # عنوان توافقي (تُحدّثه الأحداث) لكنه غير معروض؛ شريط المهام يحل محله.
+        # Compatibility title (updated by events) but not displayed; the taskbar replaces it.
         self.title_label = Gtk.Label(label="zde")
         self.title_label.add_css_class("zde-title")
 
-        # شريط المهام التفاعلي: أزرار النوافذ المفتوحة (M3 active-pill).
+        # Interactive taskbar: buttons for open windows (M3 active-pill).
         task_scroll = Gtk.ScrolledWindow()
         task_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
         task_scroll.set_hexpand(True)
@@ -229,12 +233,12 @@ class Panel(Gtk.ApplicationWindow):
         task_scroll.set_child(self.taskbar)
         root.append(task_scroll)
 
-        # ساعة توافقية يحدّثها المؤقت (غير معروضة؛ مركز التحكم يعرض الساعة).
+        # Compatibility clock updated by the timer (not shown; the Control Center displays the clock).
         self.clock_label = Gtk.Label(label="")
         self.clock_label.add_css_class("zde-clock")
 
-        # تُنشأ عناصر الصوت/الشبكة القديمة للحفاظ على عمل المؤقتات فقط،
-        # دون إظهار أزرارها؛ مركز التحكم الموحد يحل محلها.
+        # The legacy audio/network widgets are created only to keep the timers
+        # working, without showing their buttons; the unified Control Center replaces them.
         self.audio_btn = Gtk.MenuButton()
         self.audio_btn.add_css_class("zde-icon-btn")
         self.audio_popover = self._build_audio_popover()
@@ -246,11 +250,11 @@ class Panel(Gtk.ApplicationWindow):
         self.net_popover = self._build_network_popover()
         self.net_btn.set_popover(self.net_popover)
 
-        # كبسولة مركز التحكم الموحد (شبكة/صوت/طاقة/لغة/إشعارات/ساعة).
+        # Unified Control Center capsule (network/audio/power/language/notifications/clock).
         self.control_center = build_control_center(self)
         root.append(self.control_center)
 
-        # زر إعدادات سريع
+        # Quick settings button
         settings_btn = Gtk.Button()
         settings_btn.set_icon_name("preferences-system-symbolic")
         settings_btn.add_css_class("zde-icon-btn")
@@ -258,24 +262,24 @@ class Panel(Gtk.ApplicationWindow):
         settings_btn.connect("clicked", self._open_settings)
         root.append(settings_btn)
 
-        # إغلاق النافذة النشطة
+        # Close the active window
         close_btn = Gtk.Button()
         close_btn.set_icon_name("window-close-symbolic")
         close_btn.add_css_class("zde-icon-btn")
-        close_btn.set_tooltip_text("إغلاق النافذة النشطة (Mod+Q)")
+        close_btn.set_tooltip_text("Close active window (Mod+Q)")
         close_btn.connect("clicked", lambda _b: self.on_close_window())
         root.append(close_btn)
 
-        # ---- زر Mira AI (يفتح مساعد الذكاء الاصطناعي؛ Mod+A) ----
+        # ---- Mira AI button (opens the AI assistant; Mod+A) ----
         ai_btn = Gtk.Button()
         ai_btn.set_icon_name("mira-ai")
         ai_btn.add_css_class("zde-icon-btn")
-        ai_btn.set_tooltip_text("Mira AI — مساعد ذكي (Mod+A)")
+        ai_btn.set_tooltip_text("Mira AI — smart assistant (Mod+A)")
         ai_btn.connect("clicked", lambda _b: (
             self.on_open_ai() if self.on_open_ai else None
         ))
 
-        # ---- إعادة تنظيم الشريط: يسار (Start) | وسط (مساحات+تخطيط+مهام) | يمين (حالة) ----
+        # ---- Reorganize the bar: left (Start) | center (workspaces+layout+tasks) | right (status) ----
         left_cluster = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         center_cluster = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         right_cluster = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
@@ -286,8 +290,8 @@ class Panel(Gtk.ApplicationWindow):
         for w in (self.control_center, settings_btn, close_btn):
             root.remove(w); right_cluster.append(w)
 
-        # مساحات العمل وزر التخطيط اختياريان (مفتاح "Show Workspaces on Panel")؛
-        # الافتراضي: مخفيان ليبقى منتصف الشريط للأيقونات فقط.
+        # Workspaces and the layout button are optional ("Show Workspaces on Panel" key);
+        # by default they are hidden so the center of the bar stays icons-only.
         try:
             from .. import preferences
             _show_ws = bool(preferences.load().get("show_workspaces", False))
@@ -295,7 +299,7 @@ class Panel(Gtk.ApplicationWindow):
             _show_ws = False
         self.set_show_workspaces(_show_ws)
 
-        # حدّ عرض منطقة المهام حتى لا تزاحم مجموعتي الطرفين؛ تمرير أفقي عند الحاجة.
+        # Cap the task area width so it does not crowd the two end clusters; horizontal scrolling when needed.
         task_scroll.set_hexpand(True)
         task_scroll.set_size_request(380, 34)
         center_cluster.set_hexpand(True)
@@ -309,7 +313,7 @@ class Panel(Gtk.ApplicationWindow):
         self.set_child(dock)
         self._dock = dock
 
-        # إجبار عرض سطح الشريط على عرض الشاشة الكامل (الهوامش الداخلية 12px).
+        # Force the bar surface width to the full screen width (inner margins are 12px).
         mon_w = 1280
         try:
             display = Gdk.Display.get_default()
@@ -326,7 +330,7 @@ class Panel(Gtk.ApplicationWindow):
         if HAS_LAYER_SHELL:
             Gtk4LayerShell.init_for_window(self)
             Gtk4LayerShell.set_layer(self, Gtk4LayerShell.Layer.TOP)
-            # شريط سفلي عائم (Material 3 Floating Dock): تثبيت أسفل/يمين/يسار.
+            # Floating bottom bar (Material 3 Floating Dock): anchor bottom/right/left.
             for edge in (
                 Gtk4LayerShell.Edge.BOTTOM,
                 Gtk4LayerShell.Edge.LEFT,
@@ -335,7 +339,7 @@ class Panel(Gtk.ApplicationWindow):
                 Gtk4LayerShell.set_anchor(self, edge, True)
             Gtk4LayerShell.set_exclusive_zone(self, PANEL_HEIGHT)
             Gtk4LayerShell.set_namespace(self, "zde-panel")
-            # لا تأخذ التركيز من النوافذ العادية.
+            # Do not take focus away from regular windows.
             try:
                 Gtk4LayerShell.set_keyboard_mode(
                     self, Gtk4LayerShell.KeyboardMode.NONE
@@ -346,7 +350,7 @@ class Panel(Gtk.ApplicationWindow):
             self.set_title("zde-panel")
             self.set_default_size(-1, PANEL_HEIGHT)
 
-        # مؤقتات خفيفة: ساعة كل ثانية، صوت كل ثانيتين، شبكة كل 5 ثوانٍ.
+        # Lightweight timers: clock every second, audio every 2 seconds, network every 5 seconds.
         self._tick_clock()
         GLib.timeout_add_seconds(1, self._tick_clock)
         self._refresh_audio()
@@ -354,7 +358,7 @@ class Panel(Gtk.ApplicationWindow):
         self._refresh_network()
         GLib.timeout_add_seconds(5, self._refresh_network)
 
-    # ------------------------- مساحات العمل ------------------------------ #
+    # ------------------------- Workspaces -------------------------------- #
     def _set_active_ws(self, active: int) -> None:
         for i, btn in enumerate(self.ws_buttons):
             if i == active:
@@ -372,7 +376,7 @@ class Panel(Gtk.ApplicationWindow):
             opener(page)
 
     def set_workspaces(self, n: int) -> None:
-        """إعادة بناء أزرار المساحات إذا تغيّر العدد (نادراً)."""
+        """Rebuild the workspace buttons if the count changes (rare)."""
         n = max(1, min(n, MAX_WORKSPACES))
         while len(self.ws_buttons) < n:
             i = len(self.ws_buttons)
@@ -386,31 +390,31 @@ class Panel(Gtk.ApplicationWindow):
             self.ws_box.remove(btn)
 
     def set_show_workspaces(self, visible: bool) -> None:
-        """إظهار/إخفاء أزرار مساحات العمل وزر التخطيط في منتصف الشريط.
+        """Show/hide the workspace buttons and layout button in the center of the bar.
 
-        مرتبط بمفتاح "Show Workspaces on Panel" في إعدادات Desktop & Dock؛
-        عند الإطفاء (الافتراضي) يبقى المنتصف لأيقونات النوافذ فقط.
+        Bound to the "Show Workspaces on Panel" key in Desktop & Dock settings;
+        when off (the default), the center is reserved for window icons only.
         """
         visible = bool(visible)
         self.ws_box.set_visible(visible)
         self.layout_btn.set_visible(visible)
 
-    # ------------------------- التخطيط ------------------------------------ #
+    # ------------------------- Layout ------------------------------------- #
     def set_layout_mode(self, mode: str) -> None:
         self._layout_mode = mode if mode in ("tiling", "floating") else "tiling"
         if self._layout_mode == "tiling":
             self.layout_btn.set_label("▦")
-            self.layout_btn.set_tooltip_text("تخطيط شبكي (tiling) — اضغط للتبديل (Mod+Space)")
+            self.layout_btn.set_tooltip_text("Tiling (grid) layout — click to toggle (Mod+Space)")
         else:
             self.layout_btn.set_label("▭")
-            self.layout_btn.set_tooltip_text("تخطيط حر (floating) — اضغط للتبديل (Mod+Space)")
+            self.layout_btn.set_tooltip_text("Floating layout — click to toggle (Mod+Space)")
 
-    # ------------------------- الساعة -------------------------------------- #
+    # ------------------------- Clock -------------------------------------- #
     def _tick_clock(self) -> bool:
         self.clock_label.set_label(time.strftime("%H:%M"))
         return GLib.SOURCE_CONTINUE
 
-    # ------------------------- الصوت -------------------------------------- #
+    # ------------------------- Audio -------------------------------------- #
     def _build_audio_popover(self) -> Gtk.Popover:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.set_margin_top(8)
@@ -419,7 +423,7 @@ class Panel(Gtk.ApplicationWindow):
         box.set_margin_end(10)
 
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.mute_btn = Gtk.Button(label="كتم")
+        self.mute_btn = Gtk.Button(label="Mute")
         self.mute_btn.connect("clicked", lambda _b: self._on_mute_clicked())
         row.append(self.mute_btn)
         self.vol_value = Gtk.Label(label="")
@@ -442,7 +446,7 @@ class Panel(Gtk.ApplicationWindow):
 
     def _on_mute_clicked(self) -> None:
         toggle_audio_mute()
-        # تحديث متفائل ثم استقصاء الحقيقة بعد لحظة.
+        # Optimistic update, then poll the real state a moment later.
         GLib.timeout_add(120, self._refresh_audio)
 
     def _on_scale_changed(self, scale: Gtk.Scale) -> None:
@@ -474,9 +478,9 @@ class Panel(Gtk.ApplicationWindow):
             else "audio-volume-high-symbolic"
         )
         self.audio_btn.set_icon_name(icon)
-        self.audio_btn.set_tooltip_text(detail or f"الصوت {vol}%")
+        self.audio_btn.set_tooltip_text(detail or f"Volume {vol}%")
         if hasattr(self, "mute_btn"):
-            self.mute_btn.set_label("إلغاء الكتم" if muted else "كتم")
+            self.mute_btn.set_label("Unmute" if muted else "Mute")
             self.vol_value.set_label(f"{vol}%")
             self._syncing_scale = True
             self.vol_scale.set_value(float(vol))
@@ -484,7 +488,7 @@ class Panel(Gtk.ApplicationWindow):
         return GLib.SOURCE_CONTINUE
 
     def handle_media(self, action: str) -> None:
-        """استدعاء فوري عند وصول مفتاح XF86 من المركّب."""
+        """Immediate callback when an XF86 key arrives from the compositor."""
         if action == "mute":
             toggle_audio_mute()
         elif action == "volume_up":
@@ -493,7 +497,7 @@ class Panel(Gtk.ApplicationWindow):
             change_audio_volume(-0.05)
         GLib.timeout_add(80, self._refresh_audio)
 
-    # ------------------------- الشبكة ------------------------------------- #
+    # ------------------------- Network ------------------------------------ #
     def _build_network_popover(self) -> Gtk.Popover:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.set_margin_top(8)
@@ -507,10 +511,10 @@ class Panel(Gtk.ApplicationWindow):
         box.append(self.net_status)
 
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        self.wifi_toggle_btn = Gtk.Button(label="إيقاف Wi-Fi")
+        self.wifi_toggle_btn = Gtk.Button(label="Turn Off Wi-Fi")
         self.wifi_toggle_btn.connect("clicked", self._on_toggle_wifi)
         actions.append(self.wifi_toggle_btn)
-        refresh_btn = Gtk.Button(label="تحديث")
+        refresh_btn = Gtk.Button(label="Refresh")
         refresh_btn.connect("clicked", lambda _b: self._scan_wifi())
         actions.append(refresh_btn)
         box.append(actions)
@@ -524,14 +528,14 @@ class Panel(Gtk.ApplicationWindow):
         box.append(scroll)
 
         pwd_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        # Gtk.Entry مع إخفاء النص أكثر توافقاً من Gtk.PasswordEntry عبر إصدارات GTK4.
+        # Gtk.Entry with hidden text is more compatible than Gtk.PasswordEntry across GTK4 versions.
         self.pwd_entry = Gtk.Entry()
         self.pwd_entry.set_visibility(False)
         self.pwd_entry.set_input_purpose(Gtk.InputPurpose.PASSWORD)
-        self.pwd_entry.set_placeholder_text("كلمة مرور الشبكة المحددة")
+        self.pwd_entry.set_placeholder_text("Password for the selected network")
         self.pwd_entry.set_hexpand(True)
         pwd_row.append(self.pwd_entry)
-        connect_btn = Gtk.Button(label="اتصال")
+        connect_btn = Gtk.Button(label="Connect")
         connect_btn.connect("clicked", self._on_connect_clicked)
         pwd_row.append(connect_btn)
         box.append(pwd_row)
@@ -548,16 +552,16 @@ class Panel(Gtk.ApplicationWindow):
             "ethernet": "network-wired-symbolic",
         }.get(kind, "network-offline-symbolic")
         self.net_btn.set_icon_name(icon)
-        self.net_btn.set_tooltip_text(f"الشبكة: {label}")
+        self.net_btn.set_tooltip_text(f"Network: {label}")
         if hasattr(self, "net_status"):
-            self.net_status.set_label(f"الحالة: {label}")
+            self.net_status.set_label(f"Status: {label}")
         return GLib.SOURCE_CONTINUE
 
     def _on_toggle_wifi(self, _btn: Gtk.Button) -> None:
-        # تبديل متفائل؛ القراءة اللاحقة تصحح الحالة.
+        # Optimistic toggle; the subsequent read corrects the state.
         label = self.wifi_toggle_btn.get_label()
-        enable = label.startswith("تشغيل")
-        self.wifi_toggle_btn.set_label("جارٍ…")
+        enable = label.startswith("Turn On")
+        self.wifi_toggle_btn.set_label("Working…")
 
         def work() -> None:
             wifi_radio(enable)
@@ -566,19 +570,19 @@ class Panel(Gtk.ApplicationWindow):
         threading.Thread(target=work, daemon=True).start()
 
     def _after_wifi_action(self) -> bool:
-        self.wifi_toggle_btn.set_label("إيقاف Wi-Fi")
+        self.wifi_toggle_btn.set_label("Turn Off Wi-Fi")
         self._refresh_network()
         self._scan_wifi()
         return GLib.SOURCE_REMOVE
 
     def _scan_wifi(self) -> None:
-        # عرض حالة تحميل فورية.
+        # Show an immediate loading state.
         while True:
             row = self.net_list.get_first_child()
             if row is None:
                 break
             self.net_list.remove(row)
-        loading = Gtk.Label(label="جارٍ البحث عن الشبكات…")
+        loading = Gtk.Label(label="Searching for networks…")
         loading.set_xalign(0.0)
         self.net_list.append(loading)
 
@@ -595,12 +599,12 @@ class Panel(Gtk.ApplicationWindow):
                 break
             self.net_list.remove(row)
         if not nets:
-            empty = Gtk.Label(label="لا توجد شبكات Wi-Fi (أو Wi-Fi متوقف)")
+            empty = Gtk.Label(label="No Wi-Fi networks found (or Wi-Fi is turned off)")
             empty.set_xalign(0.0)
             self.net_list.append(empty)
-            self.wifi_toggle_btn.set_label("تشغيل Wi-Fi")
+            self.wifi_toggle_btn.set_label("Turn On Wi-Fi")
             return GLib.SOURCE_REMOVE
-        self.wifi_toggle_btn.set_label("إيقاف Wi-Fi")
+        self.wifi_toggle_btn.set_label("Turn Off Wi-Fi")
         for ssid, signal, secured in nets:
             lock = "" if secured else ""
             row = Gtk.ListBoxRow()
@@ -620,15 +624,15 @@ class Panel(Gtk.ApplicationWindow):
         ssid = getattr(row, "_zde_ssid", None)
         if ssid:
             self._selected_ssid = ssid
-            self.net_status.set_label(f"الشبكة المحددة: {ssid}")
+            self.net_status.set_label(f"Selected network: {ssid}")
 
     def _on_connect_clicked(self, _btn: Gtk.Button) -> None:
         ssid = self._selected_ssid
         if not ssid:
-            self.net_status.set_label("اختر شبكة من القائمة أولاً.")
+            self.net_status.set_label("Select a network from the list first.")
             return
         password = self.pwd_entry.get_text() or None
-        self.net_status.set_label(f"جارٍ الاتصال بـ {ssid}…")
+        self.net_status.set_label(f"Connecting to {ssid}…")
 
         def work() -> None:
             ok, msg = connect_wifi(ssid, password)
@@ -638,20 +642,20 @@ class Panel(Gtk.ApplicationWindow):
 
     def _after_connect(self, ok: bool, msg: str) -> bool:
         if ok:
-            self.net_status.set_label("تم الاتصال.")
+            self.net_status.set_label("Connected.")
             self.pwd_entry.set_text("")
         else:
-            short = (msg or "فشل الاتصال").splitlines()[-1][:120]
-            self.net_status.set_label(f"تعذّر الاتصال: {short}")
+            short = (msg or "Connection failed").splitlines()[-1][:120]
+            self.net_status.set_label(f"Connection failed: {short}")
         self._refresh_network()
         return GLib.SOURCE_REMOVE
 
-    # ------------------------- شريط المهام -------------------------------- #
+    # ------------------------- Taskbar ----------------------------------- #
     @staticmethod
     def _icon_for(app_id: str | None) -> str:
         aid = (app_id or "").lower()
         if aid.startswith("zde-"):
-            return aid  # أيقونات ZDE المخصصة متعددة الطبقات
+            return aid  # Multi-layer custom ZDE icons
         table = {
             "foot": "utilities-terminal-symbolic",
             "footclient": "utilities-terminal-symbolic",
@@ -676,7 +680,7 @@ class Panel(Gtk.ApplicationWindow):
         return table.get(aid, "application-x-executable-symbolic")
 
     def update_windows(self, items: list[dict]) -> None:
-        # تفريغ آمن لحاوية شريط المهام.
+        # Safely clear the taskbar container.
         while True:
             child = self.taskbar.get_first_child()
             if child is None:
@@ -686,7 +690,7 @@ class Panel(Gtk.ApplicationWindow):
         current_ws = getattr(self, "_active_ws", 0)
         for item in items:
             wid = item.get("id")
-            title = item.get("title") or item.get("app_id") or "نافذة"
+            title = item.get("title") or item.get("app_id") or "Window"
             app_id = item.get("app_id")
             ws = int(item.get("workspace", 0))
             active = bool(item.get("active"))
@@ -697,7 +701,7 @@ class Panel(Gtk.ApplicationWindow):
                 btn.add_css_class("zde-task-active")
             if ws != current_ws:
                 btn.add_css_class("zde-task-other")
-            btn.set_tooltip_text(f"{title}  ·  مساحة {ws + 1}")
+            btn.set_tooltip_text(f"{title}  ·  Workspace {ws + 1}")
 
             box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             img = Gtk.Image.new_from_icon_name(self._icon_for(app_id))
@@ -723,12 +727,12 @@ class Panel(Gtk.ApplicationWindow):
 
             btn.connect("clicked", focus)
             middle = Gtk.GestureClick.new()
-            middle.set_button(2)  # زر الفأرة الأوسط
+            middle.set_button(2)  # Middle mouse button
             middle.connect("pressed", close_middle)
             btn.add_controller(middle)
             self.taskbar.append(btn)
 
-    # ------------------------- تحديث عام ---------------------------------- #
+    # ------------------------- General update ----------------------------- #
     def update(
         self,
         active_ws: int | None = None,

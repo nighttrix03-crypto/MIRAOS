@@ -1,24 +1,26 @@
-"""نقطة تشغيل تطبيقات ZDE:  python3 -m zde_apps <app-key>"""
+"""ZDE apps entry point:  python3 -m zde_apps <app-key>"""
 
 from __future__ import annotations
 
 import sys
 
 from .common import launch
-from . import media_apps, mira_ai, store, system_apps
+from . import booster_app, media_apps, mira_ai, mira_store, system_apps, welcome_app
 
 APPS = {
-    "files":    ("zde-files",    " ملفات ZDE",      860, 580, media_apps.build_files),
-    "viewer":   ("zde-viewer",   " عارض الصور",      940, 680, media_apps.build_viewer),
-    "media":    ("zde-media",    " مشغّل الوسائط",   800, 560, media_apps.build_media),
-    "shot":     ("zde-shot",     " لقطات ZDE",       500, 470, media_apps.build_shot),
-    "monitor":  ("zde-monitor",  " مراقب النظام",    720, 600, system_apps.build_monitor),
-    "drivers":  ("zde-drivers",  " التعريفات",       700, 540, system_apps.build_drivers),
-    "notes":    ("zde-notes",    " مفكرة ZDE",       660, 580, system_apps.build_notes),
-    "calc":     ("zde-calc",     " آلة حاسبة",       380, 580, system_apps.build_calc),
-    "cleaner":  ("zde-cleaner",  " منظف النظام",     580, 580, system_apps.build_cleaner),
-    "software": ("zde-software", " ZDE Software",    980, 680, store.build_store),
-    "mira-ai":  ("mira-ai",      " مساعد Mira AI",   480, 640, mira_ai.build_mira_ai),
+    "files":    ("zde-files",    " Files",      860, 580, media_apps.build_files),
+    "viewer":   ("zde-viewer",   " Image Viewer",      940, 680, media_apps.build_viewer),
+    "media":    ("zde-media",    " Media Player",   800, 560, media_apps.build_media),
+    "shot":     ("zde-shot",     " Screenshot",       500, 470, media_apps.build_shot),
+    "monitor":  ("zde-monitor",  " System Monitor",    720, 600, system_apps.build_monitor),
+    "drivers":  ("zde-drivers",  " Drivers",       700, 540, system_apps.build_drivers),
+    "notes":    ("zde-notes",    " Notes",       660, 580, system_apps.build_notes),
+    "calc":     ("zde-calc",     " Calculator",       380, 580, system_apps.build_calc),
+    "cleaner":  ("zde-cleaner",  " Cleaner",     580, 580, system_apps.build_cleaner),
+    "booster":  ("zde-booster",  " Mira Booster",  640, 620, booster_app.build_booster),
+    "store":    ("mira-store",   " Mira Store",    980, 680, mira_store.build_store),
+    "welcome":  ("mira-welcome", " Welcome to MiraOS", 680, 580, welcome_app.build_welcome),
+    "mira-ai":  ("mira-ai",      " Mira AI",   480, 640, mira_ai.build_mira_ai),
 }
 
 
