@@ -16,6 +16,7 @@ English by project policy.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -73,6 +74,23 @@ ARCH_SUGGESTIONS = {
 def scan_pe(path: Path) -> dict:
     """Return {machine, dlls: sorted list, is_msi: bool, error?}."""
     result = {"machine": "unknown", "dlls": [], "is_msi": path.suffix.lower() == ".msi"}
+
+    # Preferred: the mira-pe-scanner Rust engine (microseconds, exact import
+    # table parsed straight from the PE data directories).
+    engine = shutil.which("mira-pe-scanner")
+    if engine and not result["is_msi"]:
+        try:
+            proc = subprocess.run([engine, str(path)], capture_output=True,
+                                  text=True, timeout=15)
+            if proc.returncode == 0 and proc.stdout.strip():
+                data = json.loads(proc.stdout)
+                if "error" not in data:
+                    result["machine"] = data.get("machine", "unknown")
+                    result["dlls"] = sorted(data.get("dlls", []))
+                    return result
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+
     try:
         with open(path, "rb") as f:
             head = f.read(4096)

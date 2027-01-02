@@ -1,0 +1,18 @@
+/* Emerald Glass — deep forest glass with a vivid emerald accent. */
+@define-color base #0a1512;
+@define-color mantle #0f1f1a;
+@define-color surface rgba(18, 38, 31, 0.78);
+@define-color solid_surface #142a22;
+@define-color surface_alt #1d3a2f;
+@define-color overlay #2a4c3e;
+@define-color text #e2f1e9;
+@define-color subtext #93b8a6;
+@define-color accent #34d399;
+@define-color accent_strong #6ee7b7;
+@define-color accent_fg #052e22;
+@define-color border rgba(52, 211, 153, 0.18);
+@define-color glass_edge rgba(255, 255, 255, 0.14);
+@define-color success #34d399;
+@define-color warning #fcd34d;
+@define-color danger #f87171;
+@define-color shadow rgba(0, 0, 0, 0.60);

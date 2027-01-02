@@ -89,6 +89,78 @@ def get_i18n():
     return _i18n_module
 
 
+_metrics_cache: dict = {"at": 0.0, "data": None}
+
+
+def blood_metrics(ttl: float = 10.0) -> dict | None:
+    """System vitals from the mira-blood-metrics engine (None if absent).
+
+    Results are cached for `ttl` seconds so continuous UIs never pay the
+    engine's 150 ms sampling window more often than needed.
+    """
+    import json
+    import shutil
+    import subprocess
+    import time
+
+    now = time.monotonic()
+    cached = _metrics_cache.get("data")
+    if cached is not None and now - float(_metrics_cache.get("at", 0.0)) < ttl:
+        return cached
+    engine = shutil.which("mira-blood-metrics")
+    if engine is None:
+        return None
+    try:
+        proc = subprocess.run([engine], capture_output=True, text=True, timeout=5)
+        if proc.returncode == 0 and proc.stdout.strip():
+            data = json.loads(proc.stdout)
+            _metrics_cache["at"] = now
+            _metrics_cache["data"] = data
+            return data
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    return None
+
+
+def blood_scan_apps() -> list[dict] | None:
+    """Application index from the mira-blood-scan engine (None if absent).
+
+    Returns [{"name", "exec", "icon", "cats"}] parsed from the engine's TSV
+    output, plus the hardware header under the "hardware" key when present.
+    """
+    import shutil
+    import subprocess
+
+    engine = shutil.which("mira-blood-scan")
+    if engine is None:
+        return None
+    try:
+        proc = subprocess.run([engine], capture_output=True, text=True, timeout=10)
+        if proc.returncode != 0:
+            return None
+        apps: list[dict] = []
+        hardware: dict = {}
+        for line in proc.stdout.splitlines():
+            if line.startswith("#H\t"):
+                parts = line.split("\t")
+                if len(parts) >= 3:
+                    hardware = {"cpu": parts[1], "ram_mb": parts[2]}
+                continue
+            parts = line.split("\t")
+            if len(parts) >= 2 and parts[0] and parts[1]:
+                apps.append({
+                    "name": parts[0],
+                    "exec": parts[1],
+                    "icon": parts[2] if len(parts) > 2 else "",
+                    "cats": parts[3] if len(parts) > 3 else "",
+                })
+        if not apps:
+            return None
+        return [{"apps": apps, "hardware": hardware}]
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 def play_system_sound(name: str) -> None:
     """Play a short system sound effect if a sound server helper exists.
 

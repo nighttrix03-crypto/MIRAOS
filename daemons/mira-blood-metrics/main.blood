@@ -1,0 +1,124 @@
+// mira-blood-metrics — instant system vitals for MiraOS monitors.
+//
+// Reads /proc/stat twice (150 ms apart) for a true CPU percentage, takes
+// MemTotal/MemAvailable from /proc/meminfo and probes the first readable
+// thermal zone. Prints one compact JSON object on stdout and exits.
+// Zero dependencies, single pass, sub-millisecond work beyond the sample.
+
+namespace metrics
+
+// Parse an unsigned integer; malformed or overflowing input becomes 0.
+pub fn num(s: str) -> u64 {
+    std.num.parse_u64(s) catch { _ => 0 }
+}
+
+// First whitespace token after "Key:" in a "Key:   value unit" line, else 0.
+pub fn field_value(line: str, key: str) -> u64 {
+    if !line.starts_with(key) {
+        return 0
+    }
+    let kv = line.split(":")
+    if kv.len() < 2 {
+        return 0
+    }
+    for token in kv[1].split(" ") {
+        if !token.is_empty() {
+            return num(token)
+        }
+    }
+    return 0
+}
+
+// One CPU sample from the aggregate "cpu ..." line of /proc/stat.
+@derive(Copy)
+pub struct CpuSample {
+    busy: u64,
+    total: u64,
+}
+
+pub fn cpu_sample(stat_text: str) -> CpuSample {
+    for line in stat_text.lines() {
+        if line.starts_with("cpu ") {
+            let parts = line.split(" ")
+            if parts.len() < 9 {
+                return CpuSample { busy: 0, total: 0 }
+            }
+            // Fields: 1 user, 2 nice, 3 system, 4 idle, 5 iowait, 6 irq, 7 softirq, 8 steal.
+            let total: u64 = 0
+            let i: u64 = 1
+            while i < 9 {
+                total += num(parts[i])
+                i += 1
+            }
+            let idle = num(parts[4]) + num(parts[5])
+            return CpuSample { busy: total - idle, total: total }
+        }
+    }
+    return CpuSample { busy: 0, total: 0 }
+}
+
+// First readable thermal zone temperature in deci-degrees Celsius.
+// None when the machine exposes no zone (common inside VMs).
+pub fn thermal_x10() -> Option<i64> needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list("/sys/class/thermal") catch { _ => Vec.new() }
+    for e in entries {
+        if !e.name.starts_with("thermal_zone") {
+            continue
+        }
+        let path = std.path.join("/sys/class/thermal", std.path.join(e.name, "temp"))
+        let raw = std.sys.Fs.read_text(path) catch { _ => "" }
+        let trimmed = raw.trim()
+        if trimmed.is_empty() {
+            continue
+        }
+        // Zone values are milli-degrees; report deci-degrees (x10).
+        let milli = std.num.parse_i64(trimmed) catch { _ => 0 }
+        return .Some(milli / 100)
+    }
+    return .None
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    // First sample, wait, second sample: CPU busy percentage over the window.
+    let stat1 = std.sys.Fs.read_text("/proc/stat")?
+    std.sys.Clock.sleep(std.time.Duration { ns: 150000000 })
+    let stat2 = std.sys.Fs.read_text("/proc/stat")?
+
+    let s1 = cpu_sample(stat1)
+    let s2 = cpu_sample(stat2)
+    if s1.total == 0 || s2.total == 0 {
+        std.sys.Stdio.write_out("{\"cpu_pct\": 0}\n")?
+        return 0
+    }
+    let dt = s2.total - s1.total
+    let db = s2.busy - s1.busy
+    let cpu_pct = if dt == 0 { 0 } else { db * 100 / dt }
+
+    // Memory: used = MemTotal - MemAvailable (both in kB).
+    let mem = std.sys.Fs.read_text("/proc/meminfo")?
+    let total_kb: u64 = 0
+    let avail_kb: u64 = 0
+    for line in mem.lines() {
+        if total_kb == 0 {
+            total_kb = field_value(line, "MemTotal:")
+        }
+        if avail_kb == 0 {
+            avail_kb = field_value(line, "MemAvailable:")
+        }
+    }
+    let used_kb = if total_kb > avail_kb { total_kb - avail_kb } else { 0 }
+    let used_mb = used_kb / 1024
+    let total_mb = total_kb / 1024
+
+    // Temperature (deci-degrees Celsius) or JSON null inside VMs without zones.
+    let temp = thermal_x10()
+    let head = "{\"cpu_pct\": ${cpu_pct}, \"ram_used_mb\": ${used_mb}, \"ram_total_mb\": ${total_mb}, \"temp_x10\": "
+    let out = head
+    if temp is .Some(t) {
+        out.push("${t}}\n")
+    } else {
+        out.push("null}\n")
+    }
+    std.sys.Stdio.write_out(out)?
+    return 0
+}

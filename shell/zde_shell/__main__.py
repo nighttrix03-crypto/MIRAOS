@@ -197,6 +197,11 @@ class ZdeApp(Gtk.Application):
             if not self._gap_synced and self.ipc is not None:
                 self._gap_synced = True
                 self.ipc.send_command("set_gap", int(self.prefs.get("gap", 6)))
+                # Restore the saved window layout strategy and master ratio.
+                self.ipc.send_command("layout",
+                                      str(self.prefs.get("layout_mode", "master_stack")))
+                self.ipc.send_command("set_split_ratio",
+                                      float(self.prefs.get("split_ratio", 0.55)))
                 # Push the saved idle policy (screen blank / auto suspend).
                 self.ipc.send_command("set_idle_policy", {
                     "blank": int(self.prefs.get("screen_blank_timeout", 300)),

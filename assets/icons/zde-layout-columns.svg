@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- Columns: full-height side-by-side columns (Niri style). -->
+  <rect x="2.5" y="3" width="5.4" height="18" rx="1.8" fill="currentColor" opacity="0.95"/>
+  <rect x="9.3" y="3" width="5.4" height="18" rx="1.8" fill="currentColor" opacity="0.70"/>
+  <rect x="16.1" y="3" width="5.4" height="18" rx="1.8" fill="currentColor" opacity="0.45"/>
+</svg>

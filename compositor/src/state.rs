@@ -44,26 +44,58 @@ pub const WORKSPACES: usize = 5;
 pub const PANEL_HEIGHT: i32 = 46;
 pub const WINDOW_MARGIN: i32 = 16;
 
-/// Window layout mode
+/// Window layout mode: five real strategies, switchable at runtime.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayoutMode {
-    Tiling,
+    /// One large master window on the left, the rest stacked on the right.
+    MasterStack,
+    /// Free-floating macOS-style windows (move/resize without constraints).
     Floating,
+    /// Niri-style columns: windows side by side, scrolled horizontally.
+    Columns,
+    /// Bspwm-style equal grid split of the whole area.
+    Grid,
+    /// Every window fills the screen; switch between them quickly.
+    Monocle,
 }
 
 impl LayoutMode {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Tiling => "tiling",
+            Self::MasterStack => "master_stack",
             Self::Floating => "floating",
+            Self::Columns => "columns",
+            Self::Grid => "grid",
+            Self::Monocle => "monocle",
+        }
+    }
+
+    /// Parse a mode name coming from IPC; unknown names fall back to
+    /// MasterStack. "tiling" is accepted as a legacy alias.
+    pub fn from_name(name: &str) -> Self {
+        match name {
+            "floating" => Self::Floating,
+            "columns" => Self::Columns,
+            "grid" => Self::Grid,
+            "monocle" => Self::Monocle,
+            "master_stack" | "master-stack" | "tiling" | "master" => Self::MasterStack,
+            _ => Self::MasterStack,
+        }
+    }
+
+    /// Cycle to the next mode (Mod+Space).
+    pub fn next(self) -> Self {
+        match self {
+            Self::MasterStack => Self::Floating,
+            Self::Floating => Self::Columns,
+            Self::Columns => Self::Grid,
+            Self::Grid => Self::Monocle,
+            Self::Monocle => Self::MasterStack,
         }
     }
 
     pub fn toggle(self) -> Self {
-        match self {
-            Self::Tiling => Self::Floating,
-            Self::Floating => Self::Tiling,
-        }
+        self.next()
     }
 }
 
@@ -166,7 +198,7 @@ impl ZdeState {
             ipc_clients: Vec::new(),
             redraw_tx: None,
             redraw_pending: Arc::new(AtomicBool::new(false)),
-            layout_mode: LayoutMode::Tiling,
+            layout_mode: LayoutMode::MasterStack,
             split_ratio: 0.55,
             gap: crate::layout::WINDOW_GAP,
             window_seq: 1,
@@ -341,11 +373,7 @@ impl ZdeState {
             }
             "layout" => {
                 if let Some(mode) = cmd.get("arg").and_then(Value::as_str) {
-                    self.set_layout_mode(if mode == "floating" {
-                        LayoutMode::Floating
-                    } else {
-                        LayoutMode::Tiling
-                    });
+                    self.set_layout_mode(LayoutMode::from_name(mode));
                 }
             }
             "toggle_layout" => self.toggle_layout(),
@@ -355,6 +383,13 @@ impl ZdeState {
                     self.gap = (gap as i32).clamp(0, 64);
                     self.relayout_active();
                     self.broadcast(json!({"event": "gap", "value": self.gap}));
+                }
+            }
+            "set_split_ratio" => {
+                // Master-area share (0.25..0.75) for the Master-Stack layout.
+                if let Some(ratio) = cmd.get("arg").and_then(Value::as_f64) {
+                    self.split_ratio = (ratio as f32).clamp(0.25, 0.75);
+                    self.relayout_active();
                 }
             }
             "set_idle_policy" => {
@@ -556,7 +591,7 @@ impl ZdeState {
         self.broadcast(json!({"event": "layout", "mode": mode.as_str()}));
     }
 
-    /// Toggle the layout mode Tiling ↔ Floating (Mod+Space).
+    /// Cycle the layout mode through the five strategies (Mod+Space).
     pub fn toggle_layout(&mut self) {
         let next = self.layout_mode.toggle();
         self.set_layout_mode(next);

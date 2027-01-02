@@ -1,0 +1,18 @@
+/* Nordic Frost — glacial blues and frosty cyan on deep ice. */
+@define-color base #0e1a24;
+@define-color mantle #12212e;
+@define-color surface rgba(23, 42, 58, 0.80);
+@define-color solid_surface #1b2e40;
+@define-color surface_alt #24394e;
+@define-color overlay #31485e;
+@define-color text #d8dee9;
+@define-color subtext #8fbcda;
+@define-color accent #88c0d0;
+@define-color accent_strong #a3cede;
+@define-color accent_fg #12212e;
+@define-color border rgba(136, 192, 208, 0.18);
+@define-color glass_edge rgba(255, 255, 255, 0.14);
+@define-color success #a3be8c;
+@define-color warning #ebcb8b;
+@define-color danger #bf616a;
+@define-color shadow rgba(0, 0, 0, 0.55);

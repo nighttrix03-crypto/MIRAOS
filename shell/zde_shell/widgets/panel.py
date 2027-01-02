@@ -213,9 +213,10 @@ class Panel(Gtk.ApplicationWindow):
         self._set_active_ws(0)
 
         # Layout toggle button
-        self.layout_btn = Gtk.Button(label="▦")
+        self.layout_btn = Gtk.Button()
         self.layout_btn.add_css_class("zde-icon-btn")
-        self.layout_btn.set_tooltip_text("Toggle layout (Mod+Space)")
+        self.layout_btn.set_icon_name("zde-layout-master")
+        self.layout_btn.set_tooltip_text("Cycle window layout (Mod+Space)")
         if self.on_toggle_layout is not None:
             self.layout_btn.connect("clicked", lambda _b: self.on_toggle_layout())
         root.append(self.layout_btn)
@@ -490,14 +491,23 @@ class Panel(Gtk.ApplicationWindow):
             pass
 
     # ------------------------- Layout ------------------------------------- #
+    # Layout strategy metadata: mode id -> (icon, human label).
+    LAYOUT_MODES = {
+        "master_stack": ("zde-layout-master", "Master-Stack"),
+        "floating": ("zde-layout-floating", "Floating (macOS style)"),
+        "columns": ("zde-layout-columns", "Columns (Niri style)"),
+        "grid": ("zde-layout-grid", "Grid (bspwm style)"),
+        "monocle": ("zde-layout-monocle", "Monocle (maximized)"),
+    }
+
     def set_layout_mode(self, mode: str) -> None:
-        self._layout_mode = mode if mode in ("tiling", "floating") else "tiling"
-        if self._layout_mode == "tiling":
-            self.layout_btn.set_label("▦")
-            self.layout_btn.set_tooltip_text("Tiling (grid) layout — click to toggle (Mod+Space)")
-        else:
-            self.layout_btn.set_label("▭")
-            self.layout_btn.set_tooltip_text("Floating layout — click to toggle (Mod+Space)")
+        # Accept the legacy "tiling" name from older broadcasts.
+        if mode == "tiling":
+            mode = "master_stack"
+        self._layout_mode = mode if mode in self.LAYOUT_MODES else "master_stack"
+        icon, label = self.LAYOUT_MODES[self._layout_mode]
+        self.layout_btn.set_icon_name(icon)
+        self.layout_btn.set_tooltip_text(f"{label} layout — click to cycle (Mod+Space)")
 
     # ------------------------- Clock -------------------------------------- #
     def _tick_clock(self) -> bool:

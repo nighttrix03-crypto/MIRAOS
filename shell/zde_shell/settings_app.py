@@ -29,6 +29,12 @@ THEME_LABELS = {
     "monokai_pro": "Monokai Pro", "solarized_dark": "Solarized Dark",
     "cyberpunk": "Cyberpunk Neon", "catppuccin_latte": "Catppuccin Latte",
     "macos_sonoma": "macOS Sonoma Glass",
+    "macos_sequoia_dark": "macOS Sequoia Dark",
+    "macos_sequoia_light": "macOS Sequoia Light",
+    "pylon_material3": "Pylon Material 3",
+    "nordic_frost": "Nordic Frost",
+    "midnight_oled": "Midnight OLED",
+    "emerald_glass": "Emerald Glass",
 }
 THEME_COLORS = {
     "catppuccin-mocha": ("#1e1e2e", "#89b4fa"), "tokyo-night": ("#1a1b26", "#7aa2f7"),
@@ -38,11 +44,18 @@ THEME_COLORS = {
     "kanagawa": ("#1f1f28", "#7e9cd8"), "monokai_pro": ("#2d2a2e", "#ffd866"),
     "solarized_dark": ("#002b36", "#268bd2"), "cyberpunk": ("#0d0221", "#00f0ff"),
     "catppuccin_latte": ("#eff1f5", "#1e66f5"), "macos_sonoma": ("#1c1c1e", "#0a84ff"),
+    "macos_sequoia_dark": ("#000000", "#0a84ff"),
+    "macos_sequoia_light": ("#f5f5f7", "#007aff"),
+    "pylon_material3": ("#141218", "#d0bcff"),
+    "nordic_frost": ("#0e1a24", "#88c0d0"),
+    "midnight_oled": ("#000000", "#bf7afd"),
+    "emerald_glass": ("#0a1512", "#34d399"),
 }
 
 SECTIONS = [
     ("appearance", "Appearance", "zde-set-appearance"),
     ("desktop", "Desktop & Dock", "zde-set-desktop"),
+    ("layout", "Window Layout", "zde-set-layout"),
     ("display", "Display & Night Light", "zde-set-display"),
     ("network", "Network & Wi-Fi", "zde-set-network"),
     ("bluetooth", "Bluetooth", "zde-set-bluetooth"),
@@ -146,6 +159,7 @@ class SettingsWindow(Gtk.ApplicationWindow):
 
         self._build_appearance()
         self._build_desktop()
+        self._build_layout()
         self._build_display()
         self._build_network()
         self._build_bluetooth()
@@ -391,6 +405,82 @@ class SettingsWindow(Gtk.ApplicationWindow):
                 chip.destroy()
             chip.connect("clicked", unpin)
             pin_flow.insert(chip, -1)
+
+    # --------------------------- Window Layout ------------------------------ #
+    LAYOUT_MODES = [
+        ("master_stack", "Master-Stack",
+         "One large master window on the left, the rest stacked on the right."),
+        ("floating", "Floating (macOS Style)",
+         "Free-floating windows you can move and resize anywhere."),
+        ("columns", "Columns (Niri Style)",
+         "Full-height columns placed side by side, scrolled horizontally."),
+        ("grid", "Grid (bspwm Style)",
+         "An equal grid split that fills the whole screen."),
+        ("monocle", "Monocle (Maximized)",
+         "Every window fills the screen; switch quickly from the taskbar."),
+    ]
+
+    def _build_layout(self) -> None:
+        body = self.page("layout", "Window Layout",
+                         "Five real layout strategies. Mod+Space cycles them live.")
+        modes = self.card(body, "Layout mode",
+                          "Applies instantly to the running compositor and is "
+                          "remembered for the next session.")
+        flow = Gtk.FlowBox()
+        flow.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        flow.set_max_children_per_line(3)
+        flow.set_min_children_per_line(2)
+        self._layout_flow = flow
+        self._layout_buttons: dict[str, Gtk.Button] = {}
+        current = str(self.prefs.get("layout_mode", "master_stack"))
+        for key, label, desc in self.LAYOUT_MODES:
+            b = Gtk.Button()
+            b.add_css_class("zde-theme-card")
+            if key == current:
+                b.add_css_class("zde-theme-active")
+            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+            head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            ic = Gtk.Image.new_from_icon_name(f"zde-layout-{key.split('_')[0]}")
+            ic.set_pixel_size(20)
+            nm = Gtk.Label(label=label); nm.add_css_class("zde-theme-name")
+            head.append(ic); head.append(nm)
+            d = Gtk.Label(label=desc); d.add_css_class("zde-card-desc")
+            d.set_xalign(0); d.set_wrap(True)
+            v.append(head); v.append(d)
+            b.set_child(v)
+            b.connect("clicked", lambda _b, k=key: self._select_layout(k))
+            flow.insert(b, -1)
+            self._layout_buttons[key] = b
+        modes.append(flow)
+
+        ratio = self.card(body, "Master ratio",
+                          "Width share of the master window in Master-Stack mode.")
+        r = self.row(ratio)
+        rs = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 25, 75, 5)
+        rs.set_value(int(float(self.prefs.get("split_ratio", 0.55)) * 100))
+        rs.set_hexpand(True)
+        rv = Gtk.Label(label=f"{int(rs.get_value())}%")
+        def on_ratio(s):
+            v = int(s.get_value()); rv.set_label(f"{v}%")
+            self.save(split_ratio=round(v / 100.0, 2))
+            self.ipc("set_split_ratio", v / 100.0)
+        rs.connect("value-changed", on_ratio)
+        r.append(rs); r.append(rv)
+
+        note = Gtk.Label(xalign=0); note.add_css_class("muted")
+        note.set_text("Gap size lives on the Desktop & Dock page. The chosen mode "
+                      "is sent to the compositor over IPC and restored at session start.")
+        note.set_wrap(True)
+        body.append(note)
+
+    def _select_layout(self, mode: str) -> None:
+        self.save(layout_mode=mode)
+        self.ipc("layout", mode)
+        for key, btn in getattr(self, "_layout_buttons", {}).items():
+            if key == mode:
+                btn.add_css_class("zde-theme-active")
+            else:
+                btn.remove_css_class("zde-theme-active")
 
     # ----------------------------- Display -------------------------------- #
     def _build_display(self) -> None:

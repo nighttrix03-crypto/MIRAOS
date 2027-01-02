@@ -16,14 +16,15 @@ window.zde-panel-window,
 }
 
 /* ------------------------------ Floating Bar ------------------------------- */
+/* Frosted-glass dock: translucent surface, soft luminous edge, layered shadow. */
 .zde-pill {
   background-color: @surface;
-  border: 1px solid @border;
+  border: 1px solid @glass_edge;
   border-radius: 20px;
   margin: 0 12px 8px 12px;
   padding: 4px 10px;
-  box-shadow: 0 14px 40px @shadow;
-  transition: background-color 180ms ease;
+  box-shadow: 0 2px 6px alpha(@shadow, 0.45), 0 12px 34px @shadow;
+  transition: background-color 180ms ease, box-shadow 220ms ease;
 }
 
 .zde-pill button {
@@ -35,14 +36,17 @@ window.zde-panel-window,
   min-width: 28px;
   padding: 0 7px;
   margin: 1px;
-  transition: background-color 130ms ease, border-color 130ms ease, color 130ms ease;
+  transition: background-color 130ms ease, border-color 130ms ease,
+              color 130ms ease, transform 140ms ease;
 }
 .zde-pill button:hover {
   background-color: @surface_alt;
-  border-color: @border;
+  border-color: @glass_edge;
+  transform: translateY(-1px);
 }
 .zde-pill button:active {
   background-color: @overlay;
+  transform: scale(0.94);
 }
 .zde-pill .zde-icon-btn {
   padding: 0 6px;
@@ -59,7 +63,9 @@ window.zde-panel-window,
 .zde-start:hover {
   background: alpha(@accent, 0.16);
   border-color: alpha(@accent, 0.35);
+  transform: translateY(-1px) scale(1.05);
 }
+.zde-start:active { transform: scale(0.92); }
 .zde-start image { -gtk-icon-shadow: 0 2px 8px rgba(0,0,0,.35); }
 
 .zde-ws-pill {
@@ -104,7 +110,8 @@ window.zde-panel-window,
 }
 .zde-task label { font-size: 12px; font-weight: 600; color: @subtext; }
 .zde-task image { -gtk-icon-size: 18px; -gtk-icon-shadow: 0 1px 4px rgba(0,0,0,0.30); }
-.zde-task:hover { background-color: @surface_alt; }
+.zde-task:hover { background-color: @surface_alt; transform: translateY(-1px); }
+.zde-task:active { transform: scale(0.96); }
 .zde-task-active {
   background-color: alpha(@accent, 0.18);
   border-color: alpha(@accent, 0.42);
@@ -121,12 +128,13 @@ window.zde-panel-window,
 .zde-net { color: @subtext; padding: 0 4px; }
 
 /* ------------------------------ Popovers ----------------------------------- */
+/* Frosted popovers: glass edge + two-layer elevation shadow. */
 .zde-popover > contents {
   background-color: @surface;
-  border: 1px solid @border;
-  border-radius: 16px;
+  border: 1px solid @glass_edge;
+  border-radius: 18px;
   padding: 8px;
-  box-shadow: 0 18px 50px @shadow;
+  box-shadow: 0 4px 14px alpha(@shadow, 0.4), 0 18px 50px @shadow;
 }
 .zde-popover > arrow { background: @surface; }
 .zde-popover label { color: @text; }
@@ -165,12 +173,13 @@ scale slider {
 
 /* ------------------------------ Start Menu --------------------------------- */
 window.zde-launcher { background: transparent; }
+/* Start menu: frosted glass card with layered elevation. */
 .zde-launcher-card {
   background-color: @surface;
-  border: 1px solid @border;
+  border: 1px solid @glass_edge;
   border-radius: 22px;
   padding: 14px;
-  box-shadow: 0 30px 80px @shadow;
+  box-shadow: 0 4px 14px alpha(@shadow, 0.4), 0 30px 80px @shadow;
 }
 .zde-search {
   background-color: alpha(@base, 0.6);
@@ -321,8 +330,13 @@ window.zde-settings { background-color: @base; color: @text; }
   padding: 8px;
   margin: 6px;
   min-width: 150px;
+  transition: border-color 160ms ease, box-shadow 200ms ease, transform 160ms ease;
 }
-.zde-theme-card:hover { border-color: @overlay; box-shadow: 0 6px 16px alpha(@shadow, 0.35); }
+.zde-theme-card:hover {
+  border-color: @overlay;
+  box-shadow: 0 6px 16px alpha(@shadow, 0.35);
+  transform: translateY(-2px);
+}
 .zde-theme-active { border-color: @accent; box-shadow: 0 0 0 3px alpha(@accent, 0.22); }
 .zde-theme-swatch { border-radius: 11px; min-height: 64px; }
 .zde-theme-name { font-weight: 800; font-size: 12.5px; margin-top: 7px; color: @text; }
@@ -374,8 +388,15 @@ scrollbar slider:hover { background-color: @subtext; }
 .zde-cc-tile {
   background: @surface_alt; border: 1px solid @border; border-radius: 16px;
   padding: 10px 6px; min-height: 58px;
+  transition: background-color 160ms ease, border-color 160ms ease,
+              box-shadow 180ms ease, transform 150ms ease;
 }
-.zde-cc-tile:hover { background: @overlay; }
+.zde-cc-tile:hover {
+  background: @overlay;
+  border-color: alpha(@accent, 0.45);
+  transform: translateY(-1px);
+}
+.zde-cc-tile:active { transform: scale(0.96); }
 .zde-cc-tile:focus-visible,
 .zde-cc-link:focus-visible,
 .zde-cc-capsule:focus-visible {
@@ -403,10 +424,10 @@ scrollbar slider:hover { background-color: @subtext; }
 }
 .zde-palette-card {
   background-color: alpha(@surface, 0.92);
-  border: 1px solid alpha(@accent, 0.35);
+  border: 1px solid @glass_edge;
   border-radius: 22px;
   padding: 10px;
-  box-shadow: 0 44px 120px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 0 0 1px alpha(@accent, 0.16), 0 44px 120px rgba(0, 0, 0, 0.65);
 }
 .zde-palette-entry {
   font-size: 16px;
@@ -458,7 +479,7 @@ scrollbar slider:hover { background-color: @subtext; }
   opacity: 0.82;
 }
 .zde-task, .zde-task-active { transition: background-color 160ms ease, box-shadow 200ms ease; }
-.zde-cc-tile { transition: background-color 160ms ease, border-color 160ms ease; }
+.zde-cc-tile { transition: background-color 160ms ease, border-color 160ms ease, box-shadow 180ms ease, transform 150ms ease; }
 .zde-cc-tile:hover { border-color: alpha(@accent, 0.45); }
 entry, .entry { transition: border-color 160ms ease, box-shadow 160ms ease; }
 

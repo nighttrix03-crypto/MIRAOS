@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import threading
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
-from .common import init_i18n, settings
+from .common import blood_metrics, init_i18n, settings
 
 
 def _read_meminfo() -> dict[str, int]:
@@ -97,6 +98,8 @@ def build_guard(win: Gtk.ApplicationWindow, _app) -> None:
     mem_card.append(mem_detail)
     zram_label = Gtk.Label(xalign=0); zram_label.add_css_class("muted")
     mem_card.append(zram_label)
+    vitals_label = Gtk.Label(xalign=0); vitals_label.add_css_class("muted")
+    mem_card.append(vitals_label)
     free_btn = Gtk.Button(label=tr("Free memory")); free_btn.add_css_class("primary")
     free_btn.connect("clicked", lambda _b: free_memory(status_label))
     mem_card.append(free_btn)
@@ -218,3 +221,29 @@ def build_guard(win: Gtk.ApplicationWindow, _app) -> None:
     check_btn.connect("clicked", on_check)
     refresh()
     GLib.timeout_add_seconds(10, lambda: (refresh(), True)[1])
+
+    # CPU load and temperature come from the Blood metrics engine on a
+    # worker thread, so the 150 ms sampling window never stalls the UI.
+    def apply_vitals(cpu_pct, temp_x10) -> bool:
+        parts = []
+        if cpu_pct is not None:
+            parts.append(f"CPU: {cpu_pct}%")
+        if temp_x10 is not None:
+            parts.append(f"{tr('Temperature')}: {temp_x10 / 10:.1f}°C")
+        vitals_label.set_text("  ·  ".join(parts) if parts
+                              else tr("Temperature") + ": —")
+        return False
+
+    def refresh_vitals() -> bool:
+        def work():
+            data = blood_metrics()
+            if not data:
+                GLib.idle_add(apply_vitals, None, None)
+                return
+            GLib.idle_add(apply_vitals, data.get("cpu_pct"),
+                          data.get("temp_x10"))
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    refresh_vitals()
+    GLib.timeout_add_seconds(15, refresh_vitals)

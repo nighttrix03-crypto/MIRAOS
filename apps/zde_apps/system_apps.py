@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 
 import gi
@@ -12,7 +13,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
-from .common import run_foot  # noqa: E402
+from .common import blood_metrics, run_foot  # noqa: E402
 
 ZDE_DATA = Path.home() / ".local/share/zde"
 
@@ -179,7 +180,8 @@ def build_monitor(win: Gtk.ApplicationWindow, _app) -> None:
     cpu_lbl = Gtk.Label(label="CPU\n—")
     ram_lbl = Gtk.Label(label="RAM\n—")
     zram_lbl = Gtk.Label(label="ZRAM\n—")
-    for lbl in (cpu_lbl, ram_lbl, zram_lbl):
+    temp_lbl = Gtk.Label(label="Temp\n—")
+    for lbl in (cpu_lbl, ram_lbl, zram_lbl, temp_lbl):
         lbl.add_css_class("card"); lbl.set_hexpand(True)
         lbl.set_justify(Gtk.Justification.CENTER)
         cards.append(lbl)
@@ -316,6 +318,28 @@ def build_monitor(win: Gtk.ApplicationWindow, _app) -> None:
     refresh()
     GLib.timeout_add_seconds(2, refresh)
 
+    # Temperature comes from the Blood metrics engine when installed; the
+    # 150 ms sampling window runs on a worker so the UI never stalls.
+    def apply_temp(value) -> bool:
+        if value is None:
+            temp_lbl.set_label("Temp\n—")
+        else:
+            temp_lbl.set_label(f"Temp\n{value:.1f}°C")
+        return False
+
+    def refresh_temp() -> bool:
+        def work():
+            data = blood_metrics()
+            t = None
+            if data and data.get("temp_x10") is not None:
+                t = data["temp_x10"] / 10.0
+            GLib.idle_add(apply_temp, t)
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    refresh_temp()
+    GLib.timeout_add_seconds(15, refresh_temp)
+
 
 # -------------------------------- Drivers ----------------------------------- #
 def build_drivers(win: Gtk.ApplicationWindow, _app) -> None:
@@ -426,7 +450,7 @@ def build_cleaner(win: Gtk.ApplicationWindow, _app) -> None:
     box.append(note)
 
 
-from .common import get_i18n, run_foot  # noqa: E402
+from .common import blood_metrics, get_i18n, run_foot  # noqa: E402
 
 
 def _h(text: str) -> Gtk.Label:

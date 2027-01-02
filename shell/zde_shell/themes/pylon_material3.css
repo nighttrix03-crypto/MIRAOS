@@ -1,0 +1,18 @@
+/* Pylon Material 3 — expressive dark scheme with tonal purple surfaces. */
+@define-color base #141218;
+@define-color mantle #1d1b20;
+@define-color surface rgba(29, 27, 32, 0.82);
+@define-color solid_surface #2b2930;
+@define-color surface_alt #36343b;
+@define-color overlay #46444c;
+@define-color text #e6e0e9;
+@define-color subtext #cac4cf;
+@define-color accent #d0bcff;
+@define-color accent_strong #eaddff;
+@define-color accent_fg #381e72;
+@define-color border rgba(208, 188, 255, 0.16);
+@define-color glass_edge rgba(255, 255, 255, 0.14);
+@define-color success #b5efca;
+@define-color warning #e9c46a;
+@define-color danger #f2b8b5;
+@define-color shadow rgba(0, 0, 0, 0.55);

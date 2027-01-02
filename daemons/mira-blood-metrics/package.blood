@@ -1,0 +1,5 @@
+Package {
+    name: "mira-blood-metrics"
+    version: "1.0.0"
+    entry: "metrics.main"
+}

@@ -15,3 +15,4 @@
 @define-color warning #ebcb8b;
 @define-color danger #bf616a;
 @define-color shadow rgba(0, 0, 0, 0.5);
+@define-color glass_edge rgba(255, 255, 255, 0.14);

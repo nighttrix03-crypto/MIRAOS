@@ -1,0 +1,16 @@
+[package]
+name = "mira-pe-scanner"
+version = "1.0.0"
+edition = "2021"
+description = "Lightning-fast PE (.exe/.dll) header and import-table scanner for Mira Wine Studio"
+
+[[bin]]
+name = "mira-pe-scanner"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = 2
+lto = true
+strip = true

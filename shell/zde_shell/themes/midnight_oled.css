@@ -1,0 +1,18 @@
+/* Midnight OLED — true-black pixels, maximum contrast, electric violet accent. */
+@define-color base #000000;
+@define-color mantle #050507;
+@define-color surface rgba(12, 12, 16, 0.82);
+@define-color solid_surface #101014;
+@define-color surface_alt #1a1a20;
+@define-color overlay #26262e;
+@define-color text #ffffff;
+@define-color subtext #8e8e98;
+@define-color accent #bf7afd;
+@define-color accent_strong #d3a4ff;
+@define-color accent_fg #12061f;
+@define-color border rgba(255, 255, 255, 0.12);
+@define-color glass_edge rgba(255, 255, 255, 0.14);
+@define-color success #4ade80;
+@define-color warning #fbbf24;
+@define-color danger #f87171;
+@define-color shadow rgba(0, 0, 0, 0.80);

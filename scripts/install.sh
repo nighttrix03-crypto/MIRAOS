@@ -138,6 +138,15 @@ cp -f "$ROOT/LICENSE" "$DOC_DIR/LICENSE" 2>/dev/null || true
 cp -rf "$ROOT/protocols" "$DOC_DIR/protocols" 2>/dev/null || true
 
 # 6) User systemd units (optional; not enabled).
+# 3b) Optional silent speed engines (Blood daemons + Rust PE scanner).
+# Failure here never blocks the main install: the apps fall back to pure
+# Python parsers when an engine binary is missing.
+if [[ -x "$ROOT/scripts/build-engines.sh" ]]; then
+  echo ">> Building silent engines (best effort)..."
+  "$ROOT/scripts/build-engines.sh" 2>&1 | tail -4 \
+    || echo "!! engine build skipped (needs the blood toolchain and rust)"
+fi
+
 USER_UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 mkdir -p "$USER_UNIT_DIR"
 for unit in zde-compositor.service zde-shell.service; do

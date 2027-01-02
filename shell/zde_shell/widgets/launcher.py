@@ -121,6 +121,8 @@ class Launcher(Gtk.ApplicationWindow):
         self.set_default_size(660, 620)
         self.add_css_class("zde-launcher")
 
+        from .. import i18n as _i18n  # Shared translation engine
+
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         card.add_css_class("zde-launcher-card")
         self.set_child(card)
@@ -135,7 +137,6 @@ class Launcher(Gtk.ApplicationWindow):
         card.append(self.search)
 
         # Categories
-        from .. import i18n as _i18n  # Shared translation engine
         self.cat_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         self.cat_box.add_css_class("zde-cats")
         self._cat_buttons: dict[str, Gtk.Button] = {}
@@ -219,7 +220,63 @@ class Launcher(Gtk.ApplicationWindow):
                 pass
 
     # ------------------------------ Persistent index ------------------------ #
+    def _scan_engine(self) -> list[dict] | None:
+        """Fast path: the whole index via the mira-blood-scan engine.
+
+        The Blood binary walks every XDG applications directory and parses
+        all .desktop files in milliseconds, which beats a cold Python scan
+        on spinning disks. Returns None when the engine is unavailable so
+        the classic parser below stays as the fallback.
+        """
+        engine = shutil.which("mira-blood-scan")
+        if engine is None:
+            return None
+        try:
+            proc = subprocess.run([engine], capture_output=True, text=True, timeout=10)
+            if proc.returncode != 0:
+                return None
+            entries: list[dict] = []
+            seen: set[str] = set()
+            for line in proc.stdout.splitlines():
+                if line.startswith("#"):
+                    continue
+                parts = line.split("\t")
+                if len(parts) < 2 or not parts[0] or not parts[1]:
+                    continue
+                cmd = _FIELD_CODES.sub("", parts[1]).strip()
+                cmd = cmd.replace(" %i", "").replace(" %c", "").replace(" %k", "")
+                try:
+                    cmd = " ".join(shlex.split(cmd))
+                except ValueError:
+                    pass
+                if not cmd or cmd in seen:
+                    continue
+                seen.add(cmd)
+                cats = {c.strip()
+                        for c in (parts[3] if len(parts) > 3 else "").split(";")
+                        if c.strip()}
+                entries.append({
+                    "name": parts[0],
+                    "comment": "",
+                    "cmd": cmd,
+                    "icon": parts[2] if len(parts) > 2 and parts[2] else
+                            "application-x-executable",
+                    "categories": cats,
+                    "keywords": "",
+                })
+            if not entries:
+                return None
+            entries.sort(key=lambda e: e["name"].casefold())
+            return entries
+        except (OSError, subprocess.SubprocessError):
+            return None
+
     def _scan(self) -> list[dict]:
+        # Prefer the Blood engine index; it is fresh on every scan.
+        engine_entries = self._scan_engine()
+        if engine_entries is not None:
+            self._entries = engine_entries
+            return self._entries
         seen_cmds: set[str] = set()
         for directory in _desktop_dirs():
             if not directory.is_dir():

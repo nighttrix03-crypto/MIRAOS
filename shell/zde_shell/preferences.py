@@ -35,6 +35,12 @@ THEMES = (
     "cyberpunk",
     "catppuccin_latte",
     "macos_sonoma",
+    "macos_sequoia_dark",
+    "macos_sequoia_light",
+    "pylon_material3",
+    "nordic_frost",
+    "midnight_oled",
+    "emerald_glass",
 )
 
 

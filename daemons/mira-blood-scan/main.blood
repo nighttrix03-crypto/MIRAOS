@@ -1,0 +1,158 @@
+// mira-blood-scan — lightning-fast application and hardware index.
+//
+// Walks the XDG application directories, parses every visible .desktop
+// file and prints one TSV row per app: name, exec, icon, categories.
+// A first "#H" header line carries the CPU model and total RAM in MB so
+// the Start menu and the Mod+K palette can show a hardware summary too.
+// Designed to finish in a few milliseconds on a cold HDD cache.
+
+namespace scan
+
+// Parse one .desktop text into "name\texec\ticon\tcategories", or None
+// when the entry must stay hidden (NoDisplay / Hidden true).
+pub fn parse_desktop(text: str) -> Option<str> {
+    let name: str = ""
+    let exec: str = ""
+    let icon: str = ""
+    let cats: str = ""
+    let hidden: bool = false
+    for line in text.lines() {
+        // Locale-suffixed Name[ar]=... lines never override the base Name.
+        if line.starts_with("Name[") {
+            continue
+        }
+        if line.starts_with("NoDisplay=true") || line.starts_with("Hidden=true") {
+            hidden = true
+            continue
+        }
+        if line.starts_with("Name=") && name.is_empty() {
+            let parts = line.split("=")
+            if parts.len() >= 2 {
+                name = parts[1].clone()
+            }
+            continue
+        }
+        if line.starts_with("Exec=") && exec.is_empty() {
+            let parts = line.split("=")
+            if parts.len() >= 2 {
+                exec = parts[1].clone()
+            }
+            continue
+        }
+        if line.starts_with("Icon=") && icon.is_empty() {
+            let parts = line.split("=")
+            if parts.len() >= 2 {
+                icon = parts[1].clone()
+            }
+            continue
+        }
+        if line.starts_with("Categories=") && cats.is_empty() {
+            let parts = line.split("=")
+            if parts.len() >= 2 {
+                cats = parts[1].clone()
+            }
+        }
+    }
+    if hidden || name.is_empty() || exec.is_empty() {
+        return .None
+    }
+    return .Some("${name}\t${exec}\t${icon}\t${cats}")
+}
+
+// Collect visible rows from one applications directory.
+pub fn scan_dir(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let rows: Vec<str> = Vec.new()
+    let entries = std.sys.Fs.list(dir) catch { _ => Vec.new() }
+    for e in entries {
+        if !e.name.ends_with(".desktop") {
+            continue
+        }
+        let path = std.path.join(dir, e.name)
+        let text = std.sys.Fs.read_text(path) catch { _ => "" }
+        if text.is_empty() {
+            continue
+        }
+        if parse_desktop(text) is .Some(row) {
+            rows.push(row.clone())
+        }
+    }
+    return rows
+}
+
+// CPU model name from /proc/cpuinfo ("model name" of the first core).
+pub fn cpu_model() -> str needs { std.sys.Fs } {
+    let info = std.sys.Fs.read_text("/proc/cpuinfo") catch { _ => "" }
+    for line in info.lines() {
+        if line.starts_with("model name") {
+            let parts = line.split(":")
+            if parts.len() >= 2 {
+                return parts[1].trim().clone()
+            }
+        }
+    }
+    return "unknown"
+}
+
+// Total physical RAM in MB from /proc/meminfo.
+pub fn ram_total_mb() -> u64 needs { std.sys.Fs } {
+    let mem = std.sys.Fs.read_text("/proc/meminfo") catch { _ => "" }
+    for line in mem.lines() {
+        if line.starts_with("MemTotal:") {
+            let kv = line.split(":")
+            if kv.len() < 2 {
+                return 0
+            }
+            for token in kv[1].split(" ") {
+                if !token.is_empty() {
+                    let kb = std.num.parse_u64(token) catch { _ => 0 }
+                    return kb / 1024
+                }
+            }
+        }
+    }
+    return 0
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let rows: Vec<str> = Vec.new()
+
+    // 1) User-local applications first (they shadow system entries).
+    if std.sys.Env.var("HOME") is .Some(home) {
+        let user_dir = std.path.join(home, ".local/share/applications")
+        for row in scan_dir(user_dir) {
+            rows.push(row.clone())
+        }
+    }
+
+    // 2) Every directory of XDG_DATA_DIRS (colon separated).
+    if std.sys.Env.var("XDG_DATA_DIRS") is .Some(dirs) {
+        for base in dirs.split(":") {
+            if base.is_empty() {
+                continue
+            }
+            let app_dir = std.path.join(base, "applications")
+            for row in scan_dir(app_dir) {
+                rows.push(row.clone())
+            }
+        }
+    }
+
+    // 3) System-wide fallbacks.
+    for row in scan_dir("/usr/local/share/applications") {
+        rows.push(row.clone())
+    }
+    for row in scan_dir("/usr/share/applications") {
+        rows.push(row.clone())
+    }
+
+    // Hardware header, then one TSV row per app.
+    let model = cpu_model()
+    let ram_mb = ram_total_mb()
+    let out = "#H\t${model}\t${ram_mb}\n"
+    for row in rows {
+        out.push(row)
+        out.push("\n")
+    }
+    std.sys.Stdio.write_out(out)?
+    return 0
+}

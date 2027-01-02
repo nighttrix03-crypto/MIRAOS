@@ -166,6 +166,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Wine Configuration": "إعدادات Wine",
         "Delete Bottle": "حذف الحاوية",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "يُثبَّت Wine وWinetricks ومحركات الاختيار في نافذة طرفية. كل حاوية معزولة تماماً في ~/.local/share/miraos/wine-bottles/.",
+        "Temperature": "درجة الحرارة",
     },
     "es": {
         "Settings": "Configuración", "Appearance": "Apariencia", "Desktop & Dock": "Escritorio y Dock",
@@ -263,6 +264,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Wine Configuration": "Configuración de Wine",
         "Delete Bottle": "Eliminar botella",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine, Winetricks y los entornos seleccionados se instalan en una terminal. Cada botella queda aislada en ~/.local/share/miraos/wine-bottles/.",
+        "Temperature": "Temperatura",
     },
     "fr": {
         "Settings": "Paramètres", "Appearance": "Apparence", "Desktop & Dock": "Bureau et Dock",
@@ -360,6 +362,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Wine Configuration": "Configuration Wine",
         "Delete Bottle": "Supprimer la bouteille",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine, Winetricks et les runtimes sélectionnés s'installent dans un terminal. Chaque bouteille est isolée dans ~/.local/share/miraos/wine-bottles/.",
+        "Temperature": "Température",
     },
     "de": {
         "Settings": "Einstellungen", "Appearance": "Erscheinungsbild", "Desktop & Dock": "Desktop & Dock",
@@ -457,6 +460,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Wine Configuration": "Wine-Konfiguration",
         "Delete Bottle": "Bottle löschen",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine, Winetricks und die gewählten Laufzeiten werden in einem Terminal installiert. Jede Bottle ist isoliert unter ~/.local/share/miraos/wine-bottles/.",
+        "Temperature": "Temperatur",
     },
     "ru": {
         "Settings": "Параметры", "Appearance": "Оформление", "Desktop & Dock": "Рабочий стол и Dock",
@@ -554,6 +558,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Wine Configuration": "Настройка Wine",
         "Delete Bottle": "Удалить префикс",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine, Winetricks и выбранные среды устанавливаются в терминале. Каждый префикс изолирован в ~/.local/share/miraos/wine-bottles/.",
+        "Temperature": "Температура",
     },
     "pt": {
         "Settings": "Configurações", "Appearance": "Aparência", "Desktop & Dock": "Área de trabalho e Dock",
@@ -651,6 +656,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Wine Configuration": "Configuração do Wine",
         "Delete Bottle": "Eliminar garrafa",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine, Winetricks e os runtimes selecionados instalam numa terminal. Cada garrafa fica isolada em ~/.local/share/miraos/wine-bottles/.",
+        "Temperature": "Temperatura",
     },
     "it": {
         "Settings": "Impostazioni", "Appearance": "Aspetto", "Desktop & Dock": "Desktop e Dock",
@@ -748,6 +754,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Wine Configuration": "Configurazione Wine",
         "Delete Bottle": "Elimina bottiglia",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine, Winetricks e i runtime selezionati si installano in un terminale. Ogni bottiglia è isolata in ~/.local/share/miraos/wine-bottles/.",
+        "Temperature": "Temperatura",
     },
     "tr": {
         "Settings": "Ayarlar", "Appearance": "Görünüm", "Desktop & Dock": "Masaüstü ve Dock",
@@ -845,6 +852,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Wine Configuration": "Wine yapılandırması",
         "Delete Bottle": "Şişeyi sil",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine, Winetricks ve seçilen çalışma zamanları bir terminalde kurulur. Her şişe ~/.local/share/miraos/wine-bottles/ altında yalıtılır.",
+        "Temperature": "Sıcaklık",
     },
     "zh": {
         "Settings": "设置", "Appearance": "外观", "Desktop & Dock": "桌面与 Dock",
@@ -942,6 +950,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Wine Configuration": "Wine 配置",
         "Delete Bottle": "删除容器",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine、Winetricks 和选定的运行时将安装在终端窗口中。每个容器都完全隔离在 ~/.local/share/miraos/wine-bottles/ 下。",
+        "Temperature": "温度",
     },
     "ja": {
         "Settings": "設定", "Appearance": "外観", "Desktop & Dock": "デスクトップと Dock",
@@ -1039,6 +1048,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Wine Configuration": "Wine 設定",
         "Delete Bottle": "ボトルを削除",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine、Winetricks、選択したランタイムはターミナルウィンドウにインストールされます。各ボトルは ~/.local/share/miraos/wine-bottles/ 下に完全に分離されます。",
+        "Temperature": "温度",
     },
     "ko": {
         "Settings": "설정", "Appearance": "모양", "Desktop & Dock": "바탕화면 및 Dock",
@@ -1136,6 +1146,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Wine Configuration": "Wine 설정",
         "Delete Bottle": "보틀 삭제",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine, Winetricks 및 선택한 런타임은 터미널 창에 설치됩니다. 각 보틀은 ~/.local/share/miraos/wine-bottles/ 아래에 완전히 격리됩니다.",
+        "Temperature": "온도",
     },
     "hi": {
         "Settings": "सेटिंग्स", "Appearance": "दिखावट", "Desktop & Dock": "डेस्कटॉप और Dock",
@@ -1233,6 +1244,7 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Wine Configuration": "Wine विन्यास",
         "Delete Bottle": "बोतल हटाएं",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine, Winetricks और चुने गए रनटाइम एक टर्मिनल विंडो में इंस्टॉल होते हैं। हर बोतल ~/.local/share/miraos/wine-bottles/ के तहत पूरी तरह अलग होती है।",
+        "Temperature": "तापमान",
     },
 }
 
