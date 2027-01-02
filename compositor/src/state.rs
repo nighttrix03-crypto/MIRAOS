@@ -135,6 +135,15 @@ pub struct ZdeState {
     /// True when the shell bar sits at the top (macOS/GNOME style); the
     /// window area then reserves the top instead of the bottom.
     pub panel_top: bool,
+    /// Configured XKB input layouts (Settings > Keyboard, Mouse & Input).
+    /// The active one is `xkb_layouts[xkb_index]`; the input-switch
+    /// shortcut cycles through the list at runtime.
+    pub xkb_layouts: Vec<String>,
+    /// Index of the active layout inside `xkb_layouts`.
+    pub xkb_index: usize,
+    /// Input-layout switch shortcut: "none", "alt_shift", "super_space",
+    /// "capslock" or "ctrl_shift".
+    pub layout_switch: String,
     /// Stable numeric ID for each window (for the taskbar over IPC).
     pub window_seq: u64,
     pub window_ids: HashMap<Window, u64>,
@@ -205,6 +214,9 @@ impl ZdeState {
             split_ratio: 0.55,
             gap: crate::layout::WINDOW_GAP,
             panel_top: false,
+            xkb_layouts: vec!["us".to_string()],
+            xkb_index: 0,
+            layout_switch: "none".to_string(),
             window_seq: 1,
             window_ids: HashMap::new(),
             floating_geos: HashMap::new(),
@@ -430,19 +442,64 @@ impl ZdeState {
                 }
             }
             "set_keyboard_layout" => {
-                // Switch the XKB layout live without restarting the compositor.
+                // Single-layout form (legacy): replace the list with one entry.
                 if let Some(layout) = cmd.get("arg").and_then(Value::as_str) {
-                    if let Some(keyboard) = self.seat.get_keyboard() {
-                        let config = smithay::input::keyboard::XkbConfig {
-                            layout: layout.into(),
-                            ..Default::default()
-                        };
-                        if keyboard.set_xkb_config(self, config).is_ok() {
-                            self.broadcast(json!({"event": "keyboard_layout", "layout": layout}));
+                    self.xkb_layouts = vec![layout.to_string()];
+                    self.xkb_index = 0;
+                    self.apply_xkb_layout();
+                }
+            }
+            "set_keyboard_layouts" => {
+                // Input-source list from Settings; apply the first entry live.
+                if let Some(Value::Array(items)) = cmd.get("arg") {
+                    let mut list: Vec<String> = Vec::new();
+                    for item in items {
+                        if let Some(s) = item.as_str() {
+                            let s = s.trim().to_string();
+                            if !s.is_empty() && !list.contains(&s) {
+                                list.push(s);
+                            }
+                            if list.len() >= 5 {
+                                break;
+                            }
                         }
+                    }
+                    if list.is_empty() {
+                        list.push("us".to_string());
+                    }
+                    self.xkb_layouts = list;
+                    self.xkb_index = 0;
+                    self.apply_xkb_layout();
+                }
+            }
+            "set_layout_switch" => {
+                // Which key combo cycles the input layouts.
+                if let Some(mode) = cmd.get("arg").and_then(Value::as_str) {
+                    if matches!(mode, "none" | "alt_shift" | "super_space"
+                                    | "capslock" | "ctrl_shift") {
+                        self.layout_switch = mode.to_string();
+                        self.broadcast(json!({
+                            "event": "layout_switch", "value": mode
+                        }));
                     }
                 }
             }
+            "set_key_repeat" => {
+                // arg = {"rate": repeats_per_sec, "delay": ms_before_repeat}.
+                if let Some(arg) = cmd.get("arg").and_then(Value::as_object) {
+                    let rate = arg.get("rate").and_then(Value::as_i64)
+                        .unwrap_or(25).clamp(5, 100) as i32;
+                    let delay = arg.get("delay").and_then(Value::as_i64)
+                        .unwrap_or(200).clamp(50, 2000) as i32;
+                    if let Some(keyboard) = self.seat.get_keyboard() {
+                        keyboard.change_repeat_info(rate, delay);
+                    }
+                    self.broadcast(json!({
+                        "event": "key_repeat", "rate": rate, "delay": delay
+                    }));
+                }
+            }
+            "cycle_keyboard_layout" => self.cycle_keyboard_layout(),
             "fullscreen" => {
                 if let Some(window) = self.active_window() {
                     self.set_fullscreen(&window, true);
@@ -613,6 +670,34 @@ impl ZdeState {
     pub fn toggle_layout(&mut self) {
         let next = self.layout_mode.toggle();
         self.set_layout_mode(next);
+    }
+
+    /// Apply the currently selected XKB input layout live (no restart).
+    pub fn apply_xkb_layout(&mut self) {
+        let layout = self
+            .xkb_layouts
+            .get(self.xkb_index)
+            .cloned()
+            .unwrap_or_else(|| "us".to_string());
+        if let Some(keyboard) = self.seat.get_keyboard() {
+            let config = smithay::input::keyboard::XkbConfig {
+                layout: layout.as_str().into(),
+                ..Default::default()
+            };
+            if keyboard.set_xkb_config(self, config).is_ok() {
+                self.broadcast(json!({
+                    "event": "keyboard_layout", "layout": layout
+                }));
+            }
+        }
+    }
+
+    /// Advance to the next configured input layout (input-switch shortcut).
+    pub fn cycle_keyboard_layout(&mut self) {
+        if self.xkb_layouts.len() > 1 {
+            self.xkb_index = (self.xkb_index + 1) % self.xkb_layouts.len();
+            self.apply_xkb_layout();
+        }
     }
 
     /// Recompute and apply the geometry of the active workspace's windows.

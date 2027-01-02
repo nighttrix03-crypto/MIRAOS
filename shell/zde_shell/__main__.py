@@ -208,6 +208,20 @@ class ZdeApp(Gtk.Application):
                 # Restore the saved bar position (top bar / bottom dock).
                 self.ipc.send_command("set_panel_position",
                                       str(self.prefs.get("panel_position", "bottom")))
+                # Restore input sources, the switch shortcut and key repeat.
+                layouts = self.prefs.get("keyboard_layouts")
+                if isinstance(layouts, list) and layouts:
+                    self.ipc.send_command("set_keyboard_layouts",
+                                          [str(x) for x in layouts])
+                else:
+                    self.ipc.send_command("set_keyboard_layout",
+                                          str(self.prefs.get("keyboard_layout", "us")))
+                self.ipc.send_command("set_layout_switch",
+                                      str(self.prefs.get("layout_switch", "none")))
+                self.ipc.send_command("set_key_repeat", {
+                    "rate": int(self.prefs.get("key_repeat_rate", 25)),
+                    "delay": int(self.prefs.get("key_repeat_delay", 200)),
+                })
                 # Push the saved idle policy (screen blank / auto suspend).
                 self.ipc.send_command("set_idle_policy", {
                     "blank": int(self.prefs.get("screen_blank_timeout", 300)),

@@ -22,6 +22,7 @@ enum Action {
     Workspace(usize),
     Quit,
     ToggleLayout,
+    CycleKeyboard,
     ToggleLauncher,
     Palette,
     Clipboard,
@@ -33,7 +34,7 @@ enum Action {
     Mute,
 }
 
-fn shortcut(modifiers: ModifiersState, keysym: Keysym) -> Action {
+fn shortcut(modifiers: ModifiersState, keysym: Keysym, layout_switch: &str) -> Action {
     // Screenshot: the Print key alone (without Logo), or Mod+Shift+S.
     if keysym == Keysym::Print
         || (modifiers.logo && modifiers.shift && keysym == Keysym::S)
@@ -50,6 +51,24 @@ fn shortcut(modifiers: ModifiersState, keysym: Keysym) -> Action {
     }
     if keysym == Keysym::XF86_AudioMute {
         return Action::Mute;
+    }
+
+    // Input-layout switch combos (Settings > Keyboard, Mouse & Input). These
+    // fire without the Logo key; Super+Space takes precedence over the
+    // window-layout toggle when it is the configured switch.
+    let is_shift = keysym.raw() == xkb::KEY_Shift_L || keysym.raw() == xkb::KEY_Shift_R;
+    let is_caps = keysym.raw() == xkb::KEY_Caps_Lock;
+    if layout_switch == "alt_shift" && modifiers.alt && is_shift {
+        return Action::CycleKeyboard;
+    }
+    if layout_switch == "ctrl_shift" && modifiers.ctrl && modifiers.shift && is_shift {
+        return Action::CycleKeyboard;
+    }
+    if layout_switch == "capslock" && is_caps {
+        return Action::CycleKeyboard;
+    }
+    if layout_switch == "super_space" && modifiers.logo && keysym == Keysym::space {
+        return Action::CycleKeyboard;
     }
 
     // The remaining shortcuts require the Logo key (Super/Windows).
@@ -111,6 +130,9 @@ impl ZdeState {
                 let serial = SERIAL_COUNTER.next_serial();
                 let time = event.time() as u32;
                 let action = RefCell::new(Action::None);
+                // Snapshot the switch config so the keyboard callback does
+                // not need to borrow self (it is passed as the data pointer).
+                let layout_switch = self.layout_switch.clone();
 
                 self.seat.get_keyboard().unwrap().input::<(), _>(
                     self,
@@ -120,7 +142,9 @@ impl ZdeState {
                     time,
                     |_, modifiers, handle| {
                         if event.state() == KeyState::Pressed {
-                            let found = shortcut(*modifiers, handle.modified_sym());
+                            let found =
+                                shortcut(*modifiers, handle.modified_sym(),
+                                         layout_switch.as_str());
                             if !matches!(found, Action::None) {
                                 *action.borrow_mut() = found;
                                 // Smithay 0.7: Intercept carries a value of type T = ()
@@ -141,6 +165,7 @@ impl ZdeState {
                     Action::Workspace(index) => self.set_workspace(index),
                     Action::Quit => self.loop_signal.stop(),
                     Action::ToggleLayout => self.handle_command(&serde_json::json!({"cmd": "toggle_layout"})),
+                    Action::CycleKeyboard => self.handle_command(&serde_json::json!({"cmd": "cycle_keyboard_layout"})),
                     Action::ToggleLauncher => self.handle_command(&serde_json::json!({"cmd": "toggle_launcher"})),
                     Action::Palette => self.broadcast(serde_json::json!({"event": "palette"})),
                     Action::Clipboard => self.broadcast(serde_json::json!({"event": "clipboard"})),
