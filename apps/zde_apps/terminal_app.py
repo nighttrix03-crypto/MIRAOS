@@ -1188,11 +1188,24 @@ class TerminalApp:
             self.split_tab(self.active, orientation)
 
     def split_tab(self, tab: TerminalTab, orientation: Gtk.Orientation) -> None:
+        # Defer to the next main-loop turn: unparenting a child of a Gtk.Paned
+        # that was created in the current turn triggers a GTK 4.24 layout
+        # crash. A real user click always lands in a later turn; deferring
+        # also makes programmatic back-to-back splits safe.
+        GLib.idle_add(self._split_tab_now, tab, orientation)
+
+    def _split_tab_now(self, tab: TerminalTab,
+                       orientation: Gtk.Orientation) -> bool:
+        if tab not in self.tabs:
+            return False
         old = tab.focused or (tab.views[-1] if tab.views else None)
         if old is None:
-            return
+            return False
         old_frame = old.get_parent()
         parent = old_frame.get_parent()
+        # Capture the slot before detaching the frame.
+        was_start = (isinstance(parent, Gtk.Paned)
+                     and parent.get_start_child() is old_frame)
 
         shell = str(self.prefs.get("shell", "")).strip() or None
         core = TerminalCore(80, 24, int(self.prefs.get("scrollback", 5000)),
@@ -1203,20 +1216,14 @@ class TerminalApp:
         new_frame.set_child(new_view)
 
         old_frame.unparent()
-        paned = Gtk.Paned(orientation)
+        paned = Gtk.Paned.new(orientation)
         paned.set_hexpand(True)
         paned.set_vexpand(True)
-        if orientation == Gtk.Orientation.HORIZONTAL:
-            paned.set_start_child(old_frame)
-            paned.set_end_child(new_frame)
-        else:
-            paned.set_start_child(old_frame)
-            paned.set_end_child(new_frame)
+        paned.set_start_child(old_frame)
+        paned.set_end_child(new_frame)
 
-        if parent is tab.pane_holder:
-            tab.pane_holder.append(paned)
-        elif isinstance(parent, Gtk.Paned):
-            if parent.get_start_child() is old_frame:
+        if isinstance(parent, Gtk.Paned):
+            if was_start:
                 parent.set_start_child(paned)
             else:
                 parent.set_end_child(paned)
@@ -1224,8 +1231,8 @@ class TerminalApp:
             tab.pane_holder.append(paned)
 
         def _half():
-            alloc = paned.get_allocation()
-            size = alloc.width if orientation == Gtk.Orientation.HORIZONTAL else alloc.height
+            size = (paned.get_width() if orientation == Gtk.Orientation.HORIZONTAL
+                    else paned.get_height())
             if size > 80:
                 paned.set_position(size // 2)
             return False
@@ -1234,6 +1241,7 @@ class TerminalApp:
         tab.views.append(new_view)
         tab.focused = new_view
         new_view.grab_focus()
+        return False
 
     def close_view(self, tab: TerminalTab, view: TerminalView) -> None:
         if len(tab.views) <= 1:
@@ -1249,11 +1257,13 @@ class TerminalApp:
                      if parent.get_start_child() is frame
                      else parent.get_start_child())
             grand = parent.get_parent()
+            was_start = (isinstance(grand, Gtk.Paned)
+                         and grand.get_start_child() is parent)
             if other is not None:
                 other.unparent()
             parent.unparent()
-            if isinstance(grand, Gtk.Paned):
-                if grand.get_start_child() is parent:
+            if isinstance(grand, Gtk.Paned) and other is not None:
+                if was_start:
                     grand.set_start_child(other)
                 else:
                     grand.set_end_child(other)

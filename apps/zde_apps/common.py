@@ -286,8 +286,6 @@ _EXTRA_CSS = b"""
 }
 .zde-app entry:focus, .zde-app .entry:focus { border-color: @accent; box-shadow: 0 0 0 2px alpha(@accent, .16); }
 .zde-app dropdown > button { padding: 2px 8px; }
-.zde-app scale trough { min-height: 4px; }
-.zde-app scale highlight { min-height: 4px; }
 .zde-app scale slider { min-width: 14px; min-height: 14px; }
 
 /* ---- Lists / rows ---- */
