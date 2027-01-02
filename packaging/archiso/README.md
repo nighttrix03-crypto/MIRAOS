@@ -125,6 +125,32 @@ Output: `/tmp/miraos-out/MiraOS-2.0.0-x86_64.iso`.
 - In a VM, install/update the guest stack from **Mira Store → System →
   Virtual Machine Guest Tools** if needed.
 
+## Testing the ISO
+
+QEMU (KVM-accelerated, works on Intel/AMD hosts with `/dev/kvm`):
+
+```bash
+qemu-system-x86_64 \
+  -enable-kvm -cpu host -m 2048 \
+  -cdrom ~/Downloads/MiraOS-2.0-x86_64.iso -boot d \
+  -vga qxl -soundhw hda \
+  -netdev user,id=net0 -device e1000,netdev=net0 \
+  -usb -device usb-tablet
+```
+
+Notes for modest hosts (6 GB RAM): keep `-m 2048` (raise to 3072 when the
+desktop is otherwise idle); `-vga qxl` uses the QXL driver shipped in the
+image — switch to `-vga virtio -display gtk,gl=on` for virtio-gpu/virgl
+hardware acceleration when available. The live session renders through
+llvmpipe when no 3D path exists.
+
+VirtualBox: New -> Linux -> Arch Linux (64-bit), 2048 MB RAM, attach the
+ISO to a SATA/optical controller, boot order CD-first.
+
+The ISO boots through syslinux (BIOS) or systemd-boot (UEFI) labelled
+"MiraOS 2.0 Live Session" and lands directly in the graphical live
+session — never in the text archinstall prompt.
+
 ## Remaining roadmap
 
 - Native Smithay DRM/KMS backend (removes the X11/Openbox bridge).
