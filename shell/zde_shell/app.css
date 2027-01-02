@@ -450,7 +450,12 @@ scrollbar slider:hover { background-color: @subtext; }
   transition: background-color 160ms ease, border-color 160ms ease,
               box-shadow 180ms ease, transform 150ms ease;
 }
-.zde-cc-tile label, .zde-cc-tile image { color: #ffffff; }
+/* Inactive tiles: pure-white labels on the dark glass, always readable. */
+.zde-cc-tile label,
+.zde-cc-tile .zde-cc-tile-label,
+.zde-cc-tile image {
+  color: #ffffff;
+}
 .zde-cc-tile:hover {
   background: alpha(@overlay, 0.85);
   border-color: alpha(@accent, 0.45);
@@ -463,11 +468,21 @@ scrollbar slider:hover { background-color: @subtext; }
   outline: none;
   box-shadow: 0 0 0 2px alpha(@accent, 0.5);
 }
+/* Active tile: deep luminous blue gradient with a soft glow. The alpha is
+   kept mid-range so the dark glass shows through and pure-white labels stay
+   readable on every theme (a fully opaque bright gradient washed them out). */
 .zde-cc-tile-on {
-  background: linear-gradient(135deg, alpha(@accent,.85), alpha(@accent_strong,.85));
-  border-color: alpha(@accent,.6);
+  background: linear-gradient(135deg, alpha(@accent, 0.62), alpha(@accent_strong, 0.52));
+  border-color: alpha(@accent, 0.7);
+  box-shadow: 0 0 14px alpha(@accent, 0.35);
 }
-.zde-cc-tile-on label, .zde-cc-tile-on image { color: @accent_fg; }
+/* White labels in BOTH states; the active state adds a dark text shadow so
+   the white stays crisp over the blue gradient (never black-on-dark again). */
+.zde-cc-tile-on label,
+.zde-cc-tile-on .zde-cc-tile-label {
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
 .zde-cc-tile-label { font-size: 11px; font-weight: 700; }
 .zde-cc-seg {
   background: @surface_alt; border: 1px solid @border; border-radius: 999px;

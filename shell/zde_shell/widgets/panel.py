@@ -521,21 +521,19 @@ class Panel(Gtk.ApplicationWindow):
         self._panel_position = "top" if top else "bottom"
         try:
             if HAS_LAYER_SHELL:
-                for edge in (Gtk4LayerShell.Edge.TOP,
-                             Gtk4LayerShell.Edge.BOTTOM,
-                             Gtk4LayerShell.Edge.LEFT,
-                             Gtk4LayerShell.Edge.RIGHT):
-                    Gtk4LayerShell.set_anchor(self, edge, False)
-                Gtk4LayerShell.set_edge(
-                    self,
-                    Gtk4LayerShell.Edge.TOP if top
-                    else Gtk4LayerShell.Edge.BOTTOM)
-                anchored = (Gtk4LayerShell.Edge.TOP if top
-                            else Gtk4LayerShell.Edge.BOTTOM)
-                Gtk4LayerShell.set_anchor(self, anchored, True)
-                for edge in (Gtk4LayerShell.Edge.LEFT,
-                             Gtk4LayerShell.Edge.RIGHT):
-                    Gtk4LayerShell.set_anchor(self, edge, True)
+                # gtk4-layer-shell has no set_edge: placement is driven
+                # purely by anchors. Set the new vertical anchor first and
+                # only then drop the opposite one, so the surface is never
+                # left anchorless (an anchorless layer surface gets centered
+                # by the compositor, which would strand the bar mid-screen).
+                main_edge = (Gtk4LayerShell.Edge.TOP if top
+                             else Gtk4LayerShell.Edge.BOTTOM)
+                other_edge = (Gtk4LayerShell.Edge.BOTTOM if top
+                              else Gtk4LayerShell.Edge.TOP)
+                Gtk4LayerShell.set_anchor(self, main_edge, True)
+                Gtk4LayerShell.set_anchor(self, other_edge, False)
+                Gtk4LayerShell.set_anchor(self, Gtk4LayerShell.Edge.LEFT, True)
+                Gtk4LayerShell.set_anchor(self, Gtk4LayerShell.Edge.RIGHT, True)
                 Gtk4LayerShell.set_exclusive_zone(self, self._dock_height)
         except (TypeError, ValueError, AttributeError):
             pass
