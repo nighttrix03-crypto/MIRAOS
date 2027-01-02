@@ -86,6 +86,23 @@ pipewire-alsa
 wireplumber
 alsa-utils
 
+# Media engine for Mira Media: playbin, scaletempo (pitch-preserving speed),
+# equalizer-3bands, broad codecs, and the GTK4 paintable sink used to embed
+# the custom playbin pipeline inside the player window.
+gstreamer
+gst-plugins-base
+gst-plugins-good
+gst-plugins-bad
+gst-plugins-ugly
+gst-libav
+gst-plugin-gtk4
+# Screenshot/clipboard and archive tooling used by the core apps.
+grim
+slurp
+wl-clipboard
+7zip
+python-pillow
+
 # Browser
 firefox
 

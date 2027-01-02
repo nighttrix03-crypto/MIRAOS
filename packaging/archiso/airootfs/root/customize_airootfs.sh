@@ -40,12 +40,32 @@ OSR
 
 echo "==> Installing ZDE desktop (compositor, shell, apps, icons)"
 if [[ -d "${ZDE_SRC}" ]]; then
-  # The release binary is prebuilt by the ISO build workflow.
-  if [[ ! -x "${ZDE_SRC}/compositor/target/release/zde-compositor" ]]; then
-    echo "WARNING: prebuilt compositor missing; building inside chroot" >&2
-    export CARGO_BUILD_JOBS=3 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
-    pacman -S --noconfirm --needed rust || true
-    (cd "${ZDE_SRC}/compositor" && cargo build --release)
+  # The release binary is prebuilt by the ISO build workflow and copied into
+  # the airootfs overlay. Normalize its mode first: an overlay copy or a
+  # host-side umask must never leave the compositor non-executable.
+  COMP_BIN="${ZDE_SRC}/compositor/target/release/zde-compositor"
+  if [[ -f "${COMP_BIN}" ]]; then
+    chmod 0755 "${COMP_BIN}" || true
+  else
+    echo "WARNING: ${COMP_BIN} absent from the profile overlay" >&2
+    ls -la "${ZDE_SRC}/compositor/target/release/" 2>&1 >&2 || true
+  fi
+  if [[ ! -x "${COMP_BIN}" ]]; then
+    echo "WARNING: prebuilt compositor not executable; trying in-chroot build" >&2
+    export CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+    # rust/cargo are part of packages.x86_64 (pacstrap), so this normally
+    # needs no network; the mirror refresh here is best effort.
+    pacman -Sy --noconfirm --needed rust cargo || true
+    if command -v cargo >/dev/null 2>&1; then
+      if (cd "${ZDE_SRC}/compositor" && cargo build --release); then
+        install -Dm755 \
+          "${ZDE_SRC}/compositor/target/release/zde-compositor" "${COMP_BIN}"
+      else
+        echo "WARNING: in-chroot compositor build failed; continuing ISO" >&2
+      fi
+    else
+      echo "WARNING: cargo unavailable; ISO continues without a compositor binary" >&2
+    fi
   fi
   PREFIX=/usr bash "${ZDE_SRC}/scripts/install.sh"
   PREFIX=/usr bash "${ZDE_SRC}/scripts/install-core-apps.sh"

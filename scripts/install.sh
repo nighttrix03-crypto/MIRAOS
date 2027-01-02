@@ -29,25 +29,36 @@ fi
 BIN_SRC="$ROOT/compositor/target/$PROFILE/zde-compositor"
 
 # 1) Build if the binary is missing or older than the sources.
+# A copied tree (e.g. the archiso overlay, whose mkarchiso copy deliberately
+# drops mode bits) may contain the binary without the execute bit; normalize
+# it first so a perfectly good prebuilt binary never triggers a cargo build.
+if [[ -f "$BIN_SRC" && ! -x "$BIN_SRC" ]]; then
+  chmod 0755 "$BIN_SRC" 2>/dev/null || true
+fi
+
 need_build=0
-if [[ ! -x "$BIN_SRC" ]]; then
+if [[ ! -f "$BIN_SRC" ]]; then
   need_build=1
-else
-  newest_src="$(find "$ROOT/compositor/src" -name '*.rs' -printf '%T@\n' 2>/dev/null | sort -nr | head -1 || echo 0)"
-  bin_time="$(stat -c %Y "$BIN_SRC" 2>/dev/null || echo 0)"
-  # %T@ has fractions; an approximate comparison via find -newer is easier and more accurate:
-  if find "$ROOT/compositor/src" -name '*.rs' -newer "$BIN_SRC" | grep -q .; then
-    need_build=1
-  fi
-  unset newest_src bin_time
+elif find "$ROOT/compositor/src" -name '*.rs' -newer "$BIN_SRC" 2>/dev/null | grep -q .; then
+  need_build=1
 fi
 
 if [[ "$need_build" -eq 1 ]]; then
-  echo ">> Building zde-compositor ($PROFILE)..."
-  : "${CARGO_BUILD_JOBS:=3}"
-  export CARGO_BUILD_JOBS CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
-  # Lower I/O/CPU priority so the user's desktop does not freeze during the build.
-  nice -n 19 ionice -c3 cargo build --manifest-path "$ROOT/compositor/Cargo.toml" $CARGO_FLAGS
+  if command -v cargo >/dev/null 2>&1; then
+    echo ">> Building zde-compositor ($PROFILE)..."
+    : "${CARGO_BUILD_JOBS:=3}"
+    export CARGO_BUILD_JOBS CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
+    # Lower I/O/CPU priority so the user's desktop does not freeze during the build.
+    nice -n 19 ionice -c3 cargo build --manifest-path "$ROOT/compositor/Cargo.toml" $CARGO_FLAGS
+  elif [[ -f "$BIN_SRC" ]]; then
+    # Sources look newer but no toolchain is present (typical inside the ISO
+    # chroot): ship the prebuilt binary instead of failing the whole install.
+    echo ">> cargo unavailable; keeping the prebuilt compositor binary"
+  else
+    echo "ERROR: zde-compositor binary missing and cargo is not installed." >&2
+    echo "       Install rust/cargo or build compositor/ once before running this script." >&2
+    exit 1
+  fi
 fi
 
 # 2) Install the binary and the shell.

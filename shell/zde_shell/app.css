@@ -605,3 +605,37 @@ entry, .entry { transition: border-color 160ms ease, box-shadow 160ms ease; }
 .zde-pin-menu { padding: 6px; }
 .zde-pin-menu button { min-width: 150px; }
 .zde-palette-window .zde-palette-card row { min-height: 42px; }
+
+/* ===========================================================================
+   MiraOS Apps — typography baseline and compact native chrome.
+
+   Every standalone app window carries the `zde-app` class. Its full control
+   metrics (28px buttons, 8px radii, dense tabs/cards, terminal grid) live in
+   apps/zde_apps/common.py::_EXTRA_CSS, which is appended after this file so
+   the apps stay theme-consistent. The rules below cover the OS-level pieces
+   that are not reachable from the per-app provider: tooltips and selection.
+   =========================================================================== */
+.zde-app {
+  font-family: "Inter", "Cantarell", "Noto Sans", "DejaVu Sans", sans-serif;
+}
+.zde-app .mono,
+.zde-app .monospace {
+  font-family: "JetBrains Mono", "Fira Code", "DejaVu Sans Mono", monospace;
+}
+.zde-app textview selection,
+.zde-app label selection,
+.zde-app entry selection {
+  background-color: alpha(@accent, 0.35);
+  color: @text;
+}
+tooltip,
+tooltip.background {
+  background-color: @surface;
+  color: @text;
+  border: 1px solid @border;
+  border-radius: 8px;
+  padding: 3px 9px;
+  font-size: 9pt;
+  font-weight: 600;
+  box-shadow: 0 6px 18px alpha(@shadow, 0.35);
+}

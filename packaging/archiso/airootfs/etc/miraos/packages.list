@@ -11,6 +11,9 @@ amd-ucode
 archlinux-keyring
 base-devel
 git
+# Rust toolchain (Arch's rust package includes cargo): mira-update rebuilds
+# the compositor from source after an OTA pull when compositor/ changed.
+rust
 sudo
 arch-install-scripts
 archinstall
@@ -83,6 +86,24 @@ pipewire-pulse
 pipewire-alsa
 wireplumber
 alsa-utils
+
+# Media engine for Mira Media (playbin, scaletempo, equalizer, GTK4 sink).
+gstreamer
+gst-plugins-base
+gst-plugins-good
+gst-plugins-bad
+gst-plugins-ugly
+gst-libav
+gst-plugin-gtk4
+
+# Screenshot + clipboard tooling used by Mira Shot and the clipboard manager.
+grim
+slurp
+wl-clipboard
+# Archive formats handled by Mira Files (7z archives; Arch uses 7zip).
+7zip
+# EXIF metadata in Mira Image Viewer (optional but shipped).
+python-pillow
 
 # Browser
 firefox
