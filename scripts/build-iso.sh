@@ -63,12 +63,18 @@ command -v podman >/dev/null 2>&1 || { echo "podman is required" >&2; exit 1; }
 echo "==> Building the ISO in an archlinux:latest container (this downloads"
 echo "    the full package set and can take a while on slow links)..."
 
+# Persistent pacman package cache: keeps subsequent ISO rebuilds fast on
+# slow links (the tarballs are reused by the next container run).
+PACMAN_CACHE="${MIRAOS_PACMAN_CACHE:-$HOME/.cache/miraos-iso-pacman}"
+mkdir -p "$PACMAN_CACHE"
+
 # Rootful + privileged: mkarchiso mounts squashfs/loop images and chroots.
 # label=disable keeps SELinux from relabeling the user's repository.
 pkexec podman run --rm --privileged \
   --security-opt label=disable \
   -v "$ROOT:/workspace:z" \
   -v "$OUT_DIR:/output:z" \
+  -v "$PACMAN_CACHE:/var/cache/pacman/pkg:z" \
   archlinux:latest \
   bash -euo pipefail -c '
     echo "[container] refreshing keyring and installing build tools..."
@@ -85,6 +91,22 @@ pkexec podman run --rm --privileged \
 
     echo "[container] running mkarchiso..."
     mkarchiso -v -w /tmp/archiso-work -o /output /workspace/packaging/archiso
+
+    # Verify the generated UEFI boot entry before discarding the work tree.
+    # (A missing entry means systemd-boot would show an empty menu.)
+    if [[ -d /tmp/archiso-work/iso ]]; then
+      entry=/tmp/archiso-work/iso/loader/entries/mira-os-x86_64.conf
+      if [[ ! -s "$entry" ]]; then
+        echo "ERROR: UEFI boot entry missing from the built ISO tree" >&2
+        exit 1
+      fi
+      if ! grep -q "vmlinuz-linux" "$entry"; then
+        echo "ERROR: UEFI boot entry has no kernel path" >&2
+        exit 1
+      fi
+      echo "[container] UEFI boot entry verified:"
+      cat "$entry"
+    fi
 
     # Free the scratch directory immediately (HDD-friendly).
     rm -rf /tmp/archiso-work
