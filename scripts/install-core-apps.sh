@@ -38,7 +38,7 @@ rm -f "$BIN_DST/zde-software" "$DESKTOP_DST/zde-software.desktop" \
 # 3) Metadata: key|English|Arabic|Français|Español|Categories|Kind
 META="
 files|ZDE Files|ملفات ZDE|Fichiers ZDE|Archivos ZDE|System;FileManager;|py
-term|ZDE Terminal|طرفية ZDE|Terminal ZDE|Terminal ZDE|System;TerminalEmulator;|term
+term|Mira Terminal|طرفية Mira|Terminal Mira|Terminal Mira|System;TerminalEmulator;|py
 shot|ZDE Screenshot|لقطات ZDE|Captures ZDE|Capturas ZDE|Graphics;Photography;|py
 monitor|ZDE System Monitor|مراقب ZDE|Moniteur ZDE|Monitor ZDE|System;Monitor;|py
 drivers|ZDE Drivers|تعريفات ZDE|Pilotes ZDE|Controladores ZDE|System;Settings;HardwareSettings;|py
@@ -53,35 +53,36 @@ wine|Mira Wine Studio|استوديو Mira Wine|Studio Mira Wine|Estudio Mira Win
 installer|MiraOS Installer|مثبت MiraOS|Installeur MiraOS|Instalador MiraOS|System;Settings;|py
 "
 
+# Short OS-style descriptions for desktop files (one line, no marketing copy).
+comment_for() {
+  case "$1" in
+    files)   echo "Browse and organize files" ;;
+    term)    echo "Tabbed terminal with split panes" ;;
+    shot)    echo "Capture screen or region" ;;
+    monitor) echo "Processes, resources and services" ;;
+    drivers) echo "Hardware and driver management" ;;
+    notes)   echo "Notes and source code editor" ;;
+    calc)    echo "Standard, scientific and programmer calculator" ;;
+    media)   echo "Play audio and video" ;;
+    viewer)  echo "Browse and edit images" ;;
+    cleaner) echo "Free disk space and clear caches" ;;
+    *)       echo "$2" ;;
+  esac
+}
+
 while IFS='|' read -r key name_en name_ar name_fr name_es cats kind; do
   [[ -z "$key" ]] && continue
+  comment_en="$(comment_for "$key" "$name_en")"
 
-  if [[ "$kind" == "term" ]]; then
-    cat > "$BIN_DST/zde-term" <<'TERM'
+  # Every core app (including the tabbed/split terminal) is a Python module
+  # launched on demand; the process exits completely when its window closes.
+  cat > "$BIN_DST/zde-$key" <<WRAP
 #!/usr/bin/env bash
-# ZDE terminal with the active theme's colors (generate foot colors from the theme file).
-set -euo pipefail
-THEME="$(python3 -c 'import json,os;print(json.load(open(os.path.expanduser("~/.config/zde/settings.json"))).get("theme","catppuccin-mocha"))' 2>/dev/null || echo catppuccin-mocha)"
-CSS="$HOME/.local/share/zde/shell/zde_shell/themes/$THEME.css"
-[[ -f "$CSS" ]] || CSS="$HOME/.local/share/zde/shell/zde_shell/themes/catppuccin-mocha.css"
-hex() { grep -E "@define-color $1 " "$CSS" | grep -oE '#[0-9a-fA-F]{6}' | head -1 | tr -d '#'; }
-BG="$(hex base)"; FG="$(hex text)"; R="$(hex danger)"; G="$(hex success)"; B="$(hex accent)"; M="$(hex accent_strong)"; C="$(hex accent)"
-exec foot \
-  -o "colors.background=$BG" -o "colors.foreground=$FG" \
-  -o "colors.regular1=$R" -o "colors.regular2=$G" -o "colors.regular4=$B" \
-  -o "colors.regular5=$M" -o "colors.regular6=$C" \
-  "$@"
-TERM
-    chmod 755 "$BIN_DST/zde-term"
-  else
-    cat > "$BIN_DST/zde-$key" <<WRAP
-#!/usr/bin/env bash
-# ZDE launcher: $name_ar ($key) — one on-demand process.
+# MiraOS launcher: $name_en ($key) — one on-demand process.
 export PYTHONPATH="$APPS_DST\${PYTHONPATH:+:\$PYTHONPATH}"
 exec python3 -m zde_apps "$key" "\$@"
 WRAP
-    chmod 755 "$BIN_DST/zde-$key"
-  fi
+  chmod 755 "$BIN_DST/zde-$key"
 
   # .desktop file — the default name is English with Arabic/French/Spanish translations.
   cat > "$DESKTOP_DST/zde-$key.desktop" <<DESK
@@ -92,8 +93,10 @@ Name=$name_en
 Name[ar]=$name_ar
 Name[fr]=$name_fr
 Name[es]=$name_es
-Comment=$name_en — ZDE Core App
+Comment=$comment_en
 Comment[ar]=$name_ar
+Comment[fr]=$name_fr
+Comment[es]=$name_es
 Exec=$BIN_DST/zde-$key
 Icon=zde-$key
 Terminal=false
@@ -101,6 +104,23 @@ Categories=$cats
 StartupNotify=true
 DESK
 done <<< "$META"
+
+# 3a) Mira-branded command aliases for the ten core applications, so both
+#     `mira-files` and `zde-files` style invocations work in terminals,
+#     documentation and user habits. Relative symlinks stay valid under
+#     PREFIX packaging and inside the live ISO.
+alias_pair() { ln -sfn "$1" "$BIN_DST/$2"; }
+alias_pair zde-files    mira-files
+alias_pair zde-term     mira-terminal
+alias_pair zde-term     zde-terminal
+alias_pair zde-notes    mira-notes
+alias_pair zde-calc     mira-calc
+alias_pair zde-monitor  mira-monitor
+alias_pair zde-media    mira-media
+alias_pair zde-viewer   mira-viewer
+alias_pair zde-shot     mira-shot
+alias_pair zde-cleaner  mira-cleaner
+alias_pair zde-drivers  mira-drivers
 
 # 3e) MiraOS OTA updater — standalone cloud-update tool tracking the
 #     official GitHub repository (check / changelog / install in place).
