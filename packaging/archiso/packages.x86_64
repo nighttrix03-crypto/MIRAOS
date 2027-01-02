@@ -89,13 +89,16 @@ alsa-utils
 # Browser
 firefox
 
-# Windows / gaming / Android layers
+# Windows / gaming / Android layers.
+# NOTE: steam and xf86-video-vmware were dropped from the official Arch
+# repositories; VMware SVGA is covered by the modesetting driver, and
+# Steam stays installable from Mira Store (Flatpak com.valvesoftware.Steam
+# or the AUR package) on the live/installed system.
 wine
 wine-mono
 wine-gecko
 winetricks
 lutris
-steam
 gamemode
 waydroid
 
