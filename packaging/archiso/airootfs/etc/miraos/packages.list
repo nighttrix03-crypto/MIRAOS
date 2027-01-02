@@ -91,7 +91,6 @@ wine-mono
 wine-gecko
 winetricks
 lutris
-steam
 gamemode
 waydroid
 
@@ -100,7 +99,6 @@ qemu-guest-agent
 spice-vdagent
 virtualbox-guest-utils
 xf86-video-qxl
-xf86-video-vmware
 xf86-video-vesa
 mesa
 mesa-utils

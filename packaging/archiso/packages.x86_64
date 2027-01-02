@@ -102,12 +102,13 @@ lutris
 gamemode
 waydroid
 
-# Virtual machine guest support (QEMU/KVM, VirtualBox, VMware, SPICE)
+# Virtual machine guest support (QEMU/KVM, VirtualBox, VMware, SPICE).
+# VMware SVGA uses the modesetting driver (xf86-video-vmware was dropped
+# from the official Arch repositories).
 qemu-guest-agent
 spice-vdagent
 virtualbox-guest-utils
 xf86-video-qxl
-xf86-video-vmware
 xf86-video-vesa
 mesa
 mesa-utils
