@@ -17,6 +17,10 @@ mkinitcpio
 plymouth
 # Professional icon theme for the whole ZDE interface.
 papirus-icon-theme
+# ISO bootloaders (syslinux for BIOS/MBR; ucode images feed the boot menu).
+syslinux
+intel-ucode
+amd-ucode
 grub
 efibootmgr
 os-prober
