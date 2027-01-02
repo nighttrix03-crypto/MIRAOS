@@ -133,10 +133,14 @@ QEMU (KVM-accelerated, works on Intel/AMD hosts with `/dev/kvm`):
 qemu-system-x86_64 \
   -enable-kvm -cpu host -m 2048 \
   -cdrom ~/Downloads/MiraOS-2.0-x86_64.iso -boot d \
-  -vga qxl -soundhw hda \
+  -vga qxl -device intel-hda -device hda-duplex \
   -netdev user,id=net0 -device e1000,netdev=net0 \
   -usb -device usb-tablet
 ```
+
+(`-soundhw` was removed in QEMU 7+; the explicit HDA pair above works on
+QEMU 8/9/10/11. Add `-audiodev pipewire,id=aud0` before the devices if you
+run PipeWire/PulseAudio and want VM sound.)
 
 Notes for modest hosts (6 GB RAM): keep `-m 2048` (raise to 3072 when the
 desktop is otherwise idle); `-vga qxl` uses the QXL driver shipped in the
