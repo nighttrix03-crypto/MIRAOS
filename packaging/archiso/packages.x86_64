@@ -12,6 +12,9 @@ git
 sudo
 arch-install-scripts
 archinstall
+# Initramfs builder (required by mkarchiso) and the branded boot splash.
+mkinitcpio
+plymouth
 grub
 efibootmgr
 os-prober

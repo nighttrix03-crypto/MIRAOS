@@ -752,10 +752,45 @@ class Panel(Gtk.ApplicationWindow):
 
     # ------------------------- Taskbar ----------------------------------- #
     @staticmethod
+    def _theme_has(icon_name: str) -> bool:
+        """True when the active icon theme actually ships this icon."""
+        if not icon_name:
+            return False
+        try:
+            display = Gdk.Display.get_default()
+            if display is None:
+                return False
+            theme = Gtk.IconTheme.get_for_display(display)
+            return theme is not None and theme.has_icon(icon_name)
+        except Exception:
+            return False
+
+    @staticmethod
     def _icon_for(app_id: str | None) -> str:
-        aid = (app_id or "").lower()
-        if aid.startswith("zde-"):
-            return aid  # Multi-layer custom ZDE icons
+        aid = (app_id or "").strip()
+        low = aid.lower()
+        if low.startswith("zde-"):
+            return low  # Multi-layer custom ZDE icons
+
+        # Firefox family (firefox, Firefox, org.mozilla.firefox, firefox_esr,
+        # flatpak-wrapped ids...): prefer the real firefox icon from the
+        # system theme so the taskbar shows the brand icon, not a generic
+        # symbolic placeholder.
+        if "firefox" in low:
+            for cand in ("firefox", "firefox-esr", "org.mozilla.firefox",
+                         "web-browser-symbolic",
+                         "internet-web-browser-symbolic"):
+                if Panel._theme_has(cand):
+                    return cand
+
+        # Many apps ship an icon named exactly after their app id
+        # (org.gnome.TextEditor, code, unityhub, ...); try the full id, then
+        # its last dotted segment, against the live theme.
+        for cand in (aid, low.rsplit(".", 1)[-1]):
+            if cand and Panel._theme_has(cand):
+                return cand
+
+        # Mapped symbolic fallbacks for well-known apps.
         table = {
             "foot": "utilities-terminal-symbolic",
             "footclient": "utilities-terminal-symbolic",
@@ -763,8 +798,6 @@ class Panel(Gtk.ApplicationWindow):
             "nautilus": "system-file-manager-symbolic",
             "thunar": "system-file-manager-symbolic",
             "dolphin": "system-file-manager-symbolic",
-            "firefox": "web-browser-symbolic",
-            "org.mozilla.firefox": "web-browser-symbolic",
             "chromium": "web-browser-symbolic",
             "google-chrome": "web-browser-symbolic",
             "org.gnome.texteditor": "text-editor-symbolic",
@@ -777,7 +810,10 @@ class Panel(Gtk.ApplicationWindow):
             "vlc": "video-player-symbolic",
             "mpv": "video-player-symbolic",
         }
-        return table.get(aid, "application-x-executable-symbolic")
+        mapped = table.get(low)
+        if mapped and Panel._theme_has(mapped):
+            return mapped
+        return "application-x-executable-symbolic"
 
     def update_windows(self, items: list[dict]) -> None:
         # Safely clear the taskbar container.

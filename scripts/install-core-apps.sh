@@ -189,13 +189,14 @@ StartupNotify=true
 DESK
 
 # 3f) Autostart entry for the Welcome wizard.
-#     User install -> ~/.config/autostart ; staged packaging -> <root>/etc/xdg/autostart.
-case "$PREFIX" in
-  "$HOME/.local") AUTOSTART_DST="${XDG_CONFIG_HOME:-$HOME/.config}/autostart" ;;
-  *) AUTOSTART_DST="$(cd "$PREFIX/.." 2>/dev/null && pwd)/etc/xdg/autostart" ;;
-esac
-mkdir -p "$AUTOSTART_DST"
-cat > "$AUTOSTART_DST/mira-welcome.desktop" <<DESK
+#     Only staged packaging (ISO / system installs) gets the entry, staged
+#     into <root>/etc/xdg/autostart. A user-level install into ~/.local must
+#     NOT autostart the wizard on the host desktop; the live ISO seeds it via
+#     /etc/skel/.config/autostart instead (see packaging/archiso).
+if [[ "$PREFIX" != "$HOME/.local" ]]; then
+  AUTOSTART_DST="$(cd "$PREFIX/.." 2>/dev/null && pwd)/etc/xdg/autostart"
+  mkdir -p "$AUTOSTART_DST"
+  cat > "$AUTOSTART_DST/mira-welcome.desktop" <<DESK
 [Desktop Entry]
 Type=Application
 Name=MiraOS Welcome
@@ -204,73 +205,128 @@ Icon=mira-welcome
 Terminal=false
 X-GNOME-Autostart-enabled=true
 DESK
+fi
 
 # 4) Refresh desktop and icon databases (safe to fail).
 update-desktop-database "$DESKTOP_DST" 2>/dev/null || true
 THEME_DIR="$PREFIX/share/icons/hicolor"
+
+# 4a) Sync system hicolor icons into the local hicolor theme (user installs
+# only). GTK consults just the FIRST "hicolor" directory on the icon search
+# path, so a local hicolor holding only MiraOS icons would shadow every
+# system icon (firefox, web-browser-symbolic, ...). Mirroring the system
+# icons as symlinks — never overwriting a local MiraOS icon — and rebuilding
+# index.theme from the union of both trees lets ZDE apps see the full system
+# icon set alongside the brand icons.
+if [[ "$PREFIX" == "$HOME/.local" ]] && command -v python3 >/dev/null 2>&1 \
+   && [[ -d /usr/share/icons/hicolor ]]; then
+  python3 - "$THEME_DIR" <<'SYNC' || echo "icon sync skipped"
+import re
+import sys
+from pathlib import Path
+
+local = Path(sys.argv[1])
+system = Path("/usr/share/icons/hicolor")
+
+# System index.theme section bodies, keyed by "size/context".
+sec: dict = {}
+cur = None
+if (system / "index.theme").is_file():
+    for line in (system / "index.theme").read_text(errors="ignore").splitlines():
+        stripped = line.strip()
+        m = re.match(r"^\[(.+)\]$", stripped)
+        if m:
+            cur = m.group(1)
+            sec[cur] = []
+        elif cur and re.match(r"^(Size|Scale|MinSize|MaxSize|Context|Type)=", stripped):
+            sec[cur].append(stripped)
+
+
+def dirs_of(root: Path):
+    out = set()
+    if not root.is_dir():
+        return out
+    for size in root.iterdir():
+        if not size.is_dir():
+            continue
+        for ctx in size.iterdir():
+            # "stock" holds legacy multi-level dirs; skip them.
+            if ctx.is_dir() and ctx.name != "stock":
+                out.add((size.name, ctx.name))
+    return out
+
+
+union = dirs_of(local) | dirs_of(system)
+
+# Symlink missing system icons; local MiraOS icons always win.
+for size, ctx in union:
+    src_dir = system / size / ctx
+    if not src_dir.is_dir():
+        continue
+    dst_dir = local / size / ctx
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    for f in src_dir.iterdir():
+        if f.is_file():
+            dst = dst_dir / f.name
+            if not dst.exists() and not dst.is_symlink():
+                dst.symlink_to(f)
+
+
+def context_for(ctx: str) -> str:
+    table = {
+        "apps": "Applications", "actions": "Actions", "status": "Status",
+        "mimetypes": "MimeTypes", "places": "Places", "devices": "Devices",
+        "categories": "Categories", "emblems": "Emblems",
+        "filesystems": "Filesystems", "intl": "Intl",
+        "animations": "Animations", "emotes": "Emotes",
+    }
+    return table.get(ctx.split("/")[0], "Applications")
+
+
+lines = [
+    "[Icon Theme]",
+    "Name=hicolor",
+    "Comment=Base icon theme for MiraOS/ZDE (superset of the system hicolor)",
+    "Directories=" + ",".join(f"{s}/{c}" for s, c in sorted(union)),
+    "",
+]
+for size, ctx in sorted(union):
+    key = f"{size}/{ctx}"
+    lines.append(f"[{key}]")
+    if key in sec:
+        lines.extend(sec[key])
+    elif size.startswith("scalable") or size.startswith("symbolic"):
+        lines += ["MinSize=8", "Size=48", "MaxSize=512",
+                  f"Context={context_for(ctx)}", "Type=Scalable"]
+    else:
+        # Directory names look like "48x48" or "128x128@2"; the Size field
+        # must be the plain pixel number.
+        lines.append(f"Size={size.split('@')[0].split('x')[0]}")
+        if "@" in size:
+            lines.append("Scale=2")
+        lines.append(f"Context={context_for(ctx)}")
+        lines.append("Type=Threshold")
+    lines.append("")
+(local / "index.theme").write_text("\n".join(lines))
+print(f"hicolor synced: {len(union)} directories")
+SYNC
+fi
+
 if [[ ! -f "$THEME_DIR/index.theme" ]]; then
-  # index.theme is required for GTK to treat this directory as a complete hicolor theme;
-  # every directory in Directories needs a matching section with Size/Context/Type.
+  # Fallback index.theme for hosts without a system hicolor to merge with;
+  # every directory in Directories needs a matching section.
+  mkdir -p "$THEME_DIR/scalable/apps"
   cat > "$THEME_DIR/index.theme" <<'IDX'
 [Icon Theme]
 Name=hicolor
 Comment=Base icon theme for MiraOS/ZDE
-Directories=scalable/apps,scalable/status,scalable/actions,scalable/categories,scalable/devices,scalable/emblems,scalable/mimetypes,scalable/places
+Directories=scalable/apps
 
 [scalable/apps]
 Size=48
 MinSize=8
 MaxSize=512
 Context=Applications
-Type=Scalable
-
-[scalable/status]
-Size=48
-MinSize=8
-MaxSize=512
-Context=Status
-Type=Scalable
-
-[scalable/actions]
-Size=48
-MinSize=8
-MaxSize=512
-Context=Actions
-Type=Scalable
-
-[scalable/categories]
-Size=48
-MinSize=8
-MaxSize=512
-Context=Categories
-Type=Scalable
-
-[scalable/devices]
-Size=48
-MinSize=8
-MaxSize=512
-Context=Devices
-Type=Scalable
-
-[scalable/emblems]
-Size=48
-MinSize=8
-MaxSize=512
-Context=Emblems
-Type=Scalable
-
-[scalable/mimetypes]
-Size=48
-MinSize=8
-MaxSize=512
-Context=MimeTypes
-Type=Scalable
-
-[scalable/places]
-Size=48
-MinSize=8
-MaxSize=512
-Context=Places
 Type=Scalable
 IDX
 fi

@@ -415,6 +415,36 @@ class Launcher(Gtk.ApplicationWindow):
         else:
             self.install_box.set_visible(False)
 
+    @staticmethod
+    def _resolve_icon(icon_name: str) -> str:
+        """Pick the best available icon for a .desktop Icon= value.
+
+        Validates against the live icon theme and prefers brand icons (the
+        real firefox icon for the Firefox family) over missing placeholders,
+        so the Start menu never shows a broken icon.
+        """
+        name = (icon_name or "").strip()
+        if not name:
+            return "application-x-executable"
+        try:
+            display = Gdk.Display.get_default()
+            theme = Gtk.IconTheme.get_for_display(display) if display else None
+        except Exception:
+            theme = None
+        if theme is None:
+            return name
+        candidates = [name]
+        low = name.lower()
+        if "firefox" in low:
+            candidates = ["firefox", "firefox-esr", "org.mozilla.firefox"] + candidates
+        last = low.rsplit(".", 1)[-1]
+        if last != low:
+            candidates.append(last)
+        for cand in candidates:
+            if theme.has_icon(cand):
+                return cand
+        return "application-x-executable"
+
     def _build_row(self, entry: dict) -> Gtk.ListBoxRow:
         row = Gtk.ListBoxRow()
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
@@ -427,7 +457,7 @@ class Launcher(Gtk.ApplicationWindow):
         if icon_name and ("/" in icon_name) and Path(icon_name).exists():
             icon.set_from_file(icon_name)
         else:
-            icon.set_from_icon_name(icon_name or "application-x-executable")
+            icon.set_from_icon_name(self._resolve_icon(icon_name))
         box.append(icon)
 
         texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)

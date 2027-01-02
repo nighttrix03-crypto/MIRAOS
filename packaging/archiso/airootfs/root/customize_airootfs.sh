@@ -90,6 +90,40 @@ install -Dm644 /dev/stdin /etc/brave/policies/managed/miraos-abdm.json <<'JSON'
 }
 JSON
 
+echo "==> Seeding Welcome wizard autostart (MiraOS media only)"
+# The wizard autostarts on MiraOS media and on accounts created from skel;
+# host-desktop user installs never get it (install-core-apps.sh skips
+# ~/.local). This keeps Fedora and other hosts free of MiraOS autostart.
+mkdir -p /etc/skel/.config/autostart
+cat > /etc/skel/.config/autostart/mira-welcome.desktop <<'WELCOME'
+[Desktop Entry]
+Type=Application
+Name=MiraOS Welcome
+Exec=/usr/bin/mira-welcome
+Icon=mira-welcome
+Terminal=false
+X-GNOME-Autostart-enabled=true
+WELCOME
+mkdir -p "/home/${LIVE_USER}/.config/autostart" "/home/${LIVE_USER}/.config/zde"
+cp /etc/skel/.config/autostart/mira-welcome.desktop "/home/${LIVE_USER}/.config/autostart/"
+
+echo "==> Seeding the live session (layout + MiraOS Installer dock pin)"
+# The graphical installer ships in the Start menu; pin it to the dock so the
+# live desktop leads with "MiraOS Installer" instead of any text installer.
+if [[ ! -f "/home/${LIVE_USER}/.config/zde/settings.json" ]]; then
+  cat > "/home/${LIVE_USER}/.config/zde/settings.json" <<'SETTINGS'
+{
+  "theme": "catppuccin-mocha",
+  "layout_mode": "master_stack",
+  "sound_effects": true,
+  "pinned_apps": [
+    {"name": "MiraOS Installer", "icon": "zde-installer", "cmd": "zde-installer"}
+  ]
+}
+SETTINGS
+fi
+chown -R "${LIVE_USER}:${LIVE_USER}" "/home/${LIVE_USER}/.config"
+
 echo "==> X11/Openbox compatibility bridge for the nested ZDE session"
 # Autologin on tty1 -> startx -> Openbox -> fullscreen ZDE nested session.
 mkdir -p /etc/systemd/system/getty@tty1.service.d
@@ -157,6 +191,17 @@ MiraOS 2.0 first boot:
 - The current ZDE compositor is the nested (winit) build; the native
   DRM/KMS backend is on the roadmap. The X11/Openbox bridge is transparent.
 NOTE
+
+echo "==> Activating the MiraOS Plymouth boot splash"
+# The theme ships in the image at /usr/share/plymouth/themes/miraos; make it
+# the default and add the plymouth hook so the splash covers the initramfs.
+plymouth-set-default-theme miraos 2>/dev/null || true
+if [[ -f /etc/mkinitcpio.conf ]]; then
+  if ! grep -q "plymouth" /etc/mkinitcpio.conf; then
+    sed -i 's/^HOOKS=(\(.*\))$/HOOKS=(\1 plymouth)/' /etc/mkinitcpio.conf
+  fi
+  mkinitcpio -P 2>/dev/null || true
+fi
 
 echo "==> Cleaning package cache"
 pacman -Scc --noconfirm || true

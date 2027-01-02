@@ -1,0 +1,57 @@
+# MiraOS 2.0 GRUB theme — Zorin-inspired navy and cyan.
+#
+# Staged in the live image at /usr/share/miraos/grub-theme; miraos-install
+# copies it to /boot/grub/themes/miraos on the target disk and points
+# GRUB_THEME at it before running grub-mkconfig. Fonts use the Unicode
+# family bundled with GRUB so no extra font packages are required.
+
+title-text: "MiraOS 2.0"
+title-color: "#7DD3FC"
+title-font: "Unicode Bold 18"
+
+desktop-image: "background.png"
+desktop-color: "#051E3B"
+
+message-font: "Unicode 12"
+message-color: "#A6C8E8"
+message-bg-color: "#020B17"
+
+terminal-font: "Unicode Regular 14"
+terminal-border: 0
+
+# Brand mark above the menu.
++ image {
+  top = 9%
+  left = 47%
+  width = 130
+  height = 130
+  file = "logo.png"
+}
+
+# Boot menu with the cyan highlight box.
++ boot_menu {
+  left = 27%
+  top = 38%
+  width = 46%
+  height = 42%
+  item_font = "Unicode 15"
+  item_color = "#CDD6F4"
+  selected_item_color = "#051E3B"
+  item_icon = "logo.png"
+  item_spacing = 10
+  selected_item_pixmap_style = "select-box.png"
+}
+
+# Timeout progress bar (cyan on navy).
++ progress_bar {
+  id = "__timeout__"
+  left = 35%
+  top = 85%
+  width = 30%
+  height = 14
+  text = "@TIMEOUT_NOTIFICATION_SHORT@"
+  font = "Unicode 10"
+  text_color = "#051E3B"
+  bar_style = "select-box.png"
+  highlight_style = "select-box.png"
+}

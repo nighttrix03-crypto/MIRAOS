@@ -164,13 +164,51 @@ arch-chroot /mnt /usr/bin/env MU="${MIRA_USER}" MP="${MIRA_PASS}" ML="${MIRA_LOC
   "sound_effects": true
 }
 SKEL
+    # Seed the Welcome wizard autostart for skel and the created account.
+    # Host-desktop installs never receive this entry; it belongs to MiraOS.
+    mkdir -p /etc/skel/.config/autostart
+    cat > /etc/skel/.config/autostart/mira-welcome.desktop <<'WELCOME'
+[Desktop Entry]
+Type=Application
+Name=MiraOS Welcome
+Exec=/usr/bin/mira-welcome
+Icon=mira-welcome
+Terminal=false
+X-GNOME-Autostart-enabled=true
+WELCOME
     # Apply the same seed to the created account if it already exists.
     if id "${MU}" >/dev/null 2>&1; then
-      mkdir -p "/home/${MU}/.config/zde"
+      mkdir -p "/home/${MU}/.config/zde" "/home/${MU}/.config/autostart"
       cp /etc/skel/.config/zde/settings.json "/home/${MU}/.config/zde/settings.json"
+      cp /etc/skel/.config/autostart/mira-welcome.desktop "/home/${MU}/.config/autostart/"
       chown -R "${MU}:${MU}" "/home/${MU}/.config" 2>/dev/null || true
     fi
   ' || echo "Account customization partially failed; default mira/mira remains."
+
+echo "==> Installing the MiraOS GRUB theme and boot splash"
+# Stage the branded GRUB theme on the target and point GRUB at it; also
+# activate Plymouth and a quiet splash cmdline for the installed system.
+mkdir -p /mnt/boot/grub/themes
+if [[ -d /usr/share/miraos/grub-theme ]]; then
+  rm -rf /mnt/boot/grub/themes/miraos
+  cp -a /usr/share/miraos/grub-theme /mnt/boot/grub/themes/miraos
+fi
+arch-chroot /mnt bash -c '
+  set -e
+  if [[ -f /etc/default/grub ]]; then
+    grep -q "^GRUB_THEME=" /etc/default/grub \
+      && sed -i "s|^GRUB_THEME=.*|GRUB_THEME=/boot/grub/themes/miraos/theme.txt|" /etc/default/grub \
+      || echo "GRUB_THEME=/boot/grub/themes/miraos/theme.txt" >> /etc/default/grub
+    grep -q "^GRUB_CMDLINE_LINUX=" /etc/default/grub \
+      && sed -i "s|^GRUB_CMDLINE_LINUX=.*|GRUB_CMDLINE_LINUX=\"splash quiet loglevel=3\"|" /etc/default/grub \
+      || echo "GRUB_CMDLINE_LINUX=\"splash quiet loglevel=3\"" >> /etc/default/grub
+  fi
+  plymouth-set-default-theme miraos 2>/dev/null || true
+  if [[ -f /etc/mkinitcpio.conf ]] && ! grep -q plymouth /etc/mkinitcpio.conf; then
+    sed -i "s/^HOOKS=(\(.*\))$/HOOKS=(\1 plymouth)/" /etc/mkinitcpio.conf
+  fi
+  mkinitcpio -P 2>/dev/null || true
+' || echo "GRUB/Plymouth branding partially failed; defaults remain."
 
 echo "==> Installing bootloader"
 if [[ -d /sys/firmware/efi ]]; then

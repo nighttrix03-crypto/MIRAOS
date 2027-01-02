@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=MiraOS
+Description=MiraOS 2.0 animated boot splash: navy sphere, cyan light sweep and letter-by-letter wordmark
+ModuleName=script
+
+[script]
+ScriptFile=/usr/share/plymouth/themes/miraos/miraos.script
+ImageDir=/usr/share/plymouth/themes/miraos/

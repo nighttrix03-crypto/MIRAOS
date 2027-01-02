@@ -12,6 +12,9 @@ git
 sudo
 arch-install-scripts
 archinstall
+# Branded boot splash on the installed system (theme ships with the ISO).
+plymouth
+mkinitcpio
 grub
 efibootmgr
 os-prober
