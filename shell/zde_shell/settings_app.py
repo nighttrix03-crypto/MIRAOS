@@ -2391,3 +2391,28 @@ class SettingsWindow(Gtk.ApplicationWindow):
         upd_note = Gtk.Label(xalign=0); upd_note.add_css_class("muted"); upd_note.set_wrap(True)
         upd_note.set_text("Updates run in a terminal with administrator approval.")
         upd.append(upd_note)
+
+        # ---- MiraOS cloud updates (OTA from the official repository) -------
+        ota = self.card(body, "MiraOS online updates",
+                        "Cloud updates straight from the official GitHub "
+                        "repository — no re-install, no new ISO.")
+        r = self.row(ota)
+        ota_btn = Gtk.Button(label="Check GitHub for updates")
+        ota_btn.add_css_class("zde-accent-btn")
+        ota_status = Gtk.Label(xalign=0); ota_status.add_css_class("muted")
+        ota_status.set_wrap(True)
+        ota_status.set_text("Opens the MiraOS Updater: changelog and one-click install.")
+        def launch_ota(_b):
+            updater = shutil.which("mira-update")
+            if updater:
+                ota_status.set_text("MiraOS Updater launched...")
+                subprocess.Popen([updater], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+            else:
+                ota_status.set_text("mira-update is not installed yet — "
+                                    "run scripts/install-core-apps.sh.")
+        ota_btn.connect("clicked", launch_ota)
+        r.append(ota_btn)
+        ota.append(ota_status)

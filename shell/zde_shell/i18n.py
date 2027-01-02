@@ -167,6 +167,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Delete Bottle": "حذف الحاوية",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "يُثبَّت Wine وWinetricks ومحركات الاختيار في نافذة طرفية. كل حاوية معزولة تماماً في ~/.local/share/miraos/wine-bottles/.",
         "Temperature": "درجة الحرارة",
+        "On this system": "في هذا النظام",
+        "Found on this system": "موجودة في هذا النظام",
+        "Check MiraOS updates": "افحص تحديثات MiraOS",
     },
     "es": {
         "Settings": "Configuración", "Appearance": "Apariencia", "Desktop & Dock": "Escritorio y Dock",
@@ -265,6 +268,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Delete Bottle": "Eliminar botella",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine, Winetricks y los entornos seleccionados se instalan en una terminal. Cada botella queda aislada en ~/.local/share/miraos/wine-bottles/.",
         "Temperature": "Temperatura",
+        "On this system": "En este sistema",
+        "Found on this system": "Encontrada en este sistema",
+        "Check MiraOS updates": "Buscar actualizaciones de MiraOS",
     },
     "fr": {
         "Settings": "Paramètres", "Appearance": "Apparence", "Desktop & Dock": "Bureau et Dock",
@@ -363,6 +369,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Delete Bottle": "Supprimer la bouteille",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine, Winetricks et les runtimes sélectionnés s'installent dans un terminal. Chaque bouteille est isolée dans ~/.local/share/miraos/wine-bottles/.",
         "Temperature": "Température",
+        "On this system": "Sur ce système",
+        "Found on this system": "Trouvée sur ce système",
+        "Check MiraOS updates": "Rechercher les mises à jour MiraOS",
     },
     "de": {
         "Settings": "Einstellungen", "Appearance": "Erscheinungsbild", "Desktop & Dock": "Desktop & Dock",
@@ -461,6 +470,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Delete Bottle": "Bottle löschen",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine, Winetricks und die gewählten Laufzeiten werden in einem Terminal installiert. Jede Bottle ist isoliert unter ~/.local/share/miraos/wine-bottles/.",
         "Temperature": "Temperatur",
+        "On this system": "Auf diesem System",
+        "Found on this system": "Auf diesem System gefunden",
+        "Check MiraOS updates": "MiraOS-Updates prüfen",
     },
     "ru": {
         "Settings": "Параметры", "Appearance": "Оформление", "Desktop & Dock": "Рабочий стол и Dock",
@@ -559,6 +571,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Delete Bottle": "Удалить префикс",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine, Winetricks и выбранные среды устанавливаются в терминале. Каждый префикс изолирован в ~/.local/share/miraos/wine-bottles/.",
         "Temperature": "Температура",
+        "On this system": "В этой системе",
+        "Found on this system": "Найдено в этой системе",
+        "Check MiraOS updates": "Проверить обновления MiraOS",
     },
     "pt": {
         "Settings": "Configurações", "Appearance": "Aparência", "Desktop & Dock": "Área de trabalho e Dock",
@@ -657,6 +672,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Delete Bottle": "Eliminar garrafa",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine, Winetricks e os runtimes selecionados instalam numa terminal. Cada garrafa fica isolada em ~/.local/share/miraos/wine-bottles/.",
         "Temperature": "Temperatura",
+        "On this system": "Neste sistema",
+        "Found on this system": "Encontrado neste sistema",
+        "Check MiraOS updates": "Verificar atualizações do MiraOS",
     },
     "it": {
         "Settings": "Impostazioni", "Appearance": "Aspetto", "Desktop & Dock": "Desktop e Dock",
@@ -755,6 +773,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Delete Bottle": "Elimina bottiglia",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine, Winetricks e i runtime selezionati si installano in un terminale. Ogni bottiglia è isolata in ~/.local/share/miraos/wine-bottles/.",
         "Temperature": "Temperatura",
+        "On this system": "In questo sistema",
+        "Found on this system": "Trovato in questo sistema",
+        "Check MiraOS updates": "Controlla aggiornamenti MiraOS",
     },
     "tr": {
         "Settings": "Ayarlar", "Appearance": "Görünüm", "Desktop & Dock": "Masaüstü ve Dock",
@@ -853,6 +874,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Delete Bottle": "Şişeyi sil",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine, Winetricks ve seçilen çalışma zamanları bir terminalde kurulur. Her şişe ~/.local/share/miraos/wine-bottles/ altında yalıtılır.",
         "Temperature": "Sıcaklık",
+        "On this system": "Bu sistemde",
+        "Found on this system": "Bu sistemde bulundu",
+        "Check MiraOS updates": "MiraOS güncellemelerini denetle",
     },
     "zh": {
         "Settings": "设置", "Appearance": "外观", "Desktop & Dock": "桌面与 Dock",
@@ -951,6 +975,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Delete Bottle": "删除容器",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine、Winetricks 和选定的运行时将安装在终端窗口中。每个容器都完全隔离在 ~/.local/share/miraos/wine-bottles/ 下。",
         "Temperature": "温度",
+        "On this system": "在此系统上",
+        "Found on this system": "已在此系统上找到",
+        "Check MiraOS updates": "检查 MiraOS 更新",
     },
     "ja": {
         "Settings": "設定", "Appearance": "外観", "Desktop & Dock": "デスクトップと Dock",
@@ -1049,6 +1076,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Delete Bottle": "ボトルを削除",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine、Winetricks、選択したランタイムはターミナルウィンドウにインストールされます。各ボトルは ~/.local/share/miraos/wine-bottles/ 下に完全に分離されます。",
         "Temperature": "温度",
+        "On this system": "このシステム上",
+        "Found on this system": "このシステムに見つかりました",
+        "Check MiraOS updates": "MiraOS アップデートを確認",
     },
     "ko": {
         "Settings": "설정", "Appearance": "모양", "Desktop & Dock": "바탕화면 및 Dock",
@@ -1147,6 +1177,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Delete Bottle": "보틀 삭제",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine, Winetricks 및 선택한 런타임은 터미널 창에 설치됩니다. 각 보틀은 ~/.local/share/miraos/wine-bottles/ 아래에 완전히 격리됩니다.",
         "Temperature": "온도",
+        "On this system": "이 시스템에서",
+        "Found on this system": "이 시스템에서 발견됨",
+        "Check MiraOS updates": "MiraOS 업데이트 확인",
     },
     "hi": {
         "Settings": "सेटिंग्स", "Appearance": "दिखावट", "Desktop & Dock": "डेस्कटॉप और Dock",
@@ -1245,6 +1278,9 @@ _STRINGS: dict[str, dict[str, str]] = {
         "Delete Bottle": "बोतल हटाएं",
         "Wine, Winetricks and the selected runtimes install in a terminal window. Each bottle is fully isolated under ~/.local/share/miraos/wine-bottles/.": "Wine, Winetricks और चुने गए रनटाइम एक टर्मिनल विंडो में इंस्टॉल होते हैं। हर बोतल ~/.local/share/miraos/wine-bottles/ के तहत पूरी तरह अलग होती है।",
         "Temperature": "तापमान",
+        "On this system": "इस सिस्टम पर",
+        "Found on this system": "इस सिस्टम पर मिला",
+        "Check MiraOS updates": "MiraOS अपडेट जांचें",
     },
 }
 

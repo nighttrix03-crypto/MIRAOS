@@ -147,6 +147,13 @@ if [[ -x "$ROOT/scripts/build-engines.sh" ]]; then
     || echo "!! engine build skipped (needs the blood toolchain and rust)"
 fi
 
+# 3c) Record the installed commit for the OTA updater (mira-update).
+if [[ -d "$ROOT/.git" ]]; then
+  mkdir -p "$PREFIX/share/miraos"
+  git -C "$ROOT" rev-parse HEAD > "$PREFIX/share/miraos/installed-version" \
+    2>/dev/null || true
+fi
+
 USER_UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 mkdir -p "$USER_UNIT_DIR"
 for unit in zde-compositor.service zde-shell.service; do

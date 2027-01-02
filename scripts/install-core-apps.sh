@@ -102,6 +102,29 @@ StartupNotify=true
 DESK
 done <<< "$META"
 
+# 3e) MiraOS OTA updater — standalone cloud-update tool tracking the
+#     official GitHub repository (check / changelog / install in place).
+cat > "$BIN_DST/mira-update" <<MUP
+#!/usr/bin/env bash
+# MiraOS OTA Updater: cloud updates from the official repository.
+export PYTHONPATH="$APPS_DST\${PYTHONPATH:+:\$PYTHONPATH}"
+exec python3 -m zde_apps.mira_update "\$@"
+MUP
+chmod 755 "$BIN_DST/mira-update"
+
+cat > "$DESKTOP_DST/mira-update.desktop" <<DESK
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=MiraOS Updater
+Comment=Cloud updates from the official MiraOS repository
+Exec=$BIN_DST/mira-update
+Icon=system-software-update
+Terminal=false
+Categories=System;Settings;
+StartupNotify=true
+DESK
+
 # 3b) Settings and Control Center icons (sourced from shell/data/icons).
 for f in "$ROOT"/shell/data/icons/settings/*.svg; do
   cp -f "$f" "$ICON_DST/zde-set-$(basename "$f")"

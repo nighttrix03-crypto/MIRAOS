@@ -21,19 +21,27 @@ engine (zde_shell.i18n via apps.zde_apps.common).
 
 from __future__ import annotations
 
+import glob
+import gzip
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import threading
+import time
+import urllib.error
+import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+gi.require_version("Gdk", "4.0")
+from gi.repository import GLib, Gdk, Gtk  # noqa: E402
 
 from .common import init_i18n, run_foot, settings  # noqa: E402
 
@@ -285,6 +293,190 @@ CATALOG: list[dict] = [
 
 CATEGORIES = ["Discover", "Internet", "Development", "Media", "Graphics",
               "Office", "Gaming", "Windows", "Android", "System"]
+
+# ---------------------------------------------------------------------------
+# Remote discovery: local AppStream metadata + Flathub search API.
+#
+# Any application name typed in the search bar is resolved against:
+#   1. local AppStream databases (distro + flatpak) and the installed icon
+#      themes (Papirus-Dark first) for the real, high-resolution icon;
+#   2. the Flathub search API (async urllib) for everything else, with the
+#      real app icon downloaded into a local cache.
+# Everything runs on worker threads; the UI is never blocked.
+# ---------------------------------------------------------------------------
+
+APPSTREAM_GLOBS = (
+    "/usr/share/app-info/**/*.xml.gz",
+    "/usr/share/app-info/**/*.xml",
+    "/var/lib/flatpak/appstream/*/x86_64/appstream.xml.gz",
+    "/var/lib/flatpak/appstream/*/x86_64/appstream.xml",
+    "/var/lib/flatpak/appstream/*/x86_64/active/*.xml.gz",
+)
+INDEX_CACHE = Path.home() / ".cache" / "miraos" / "appstream-index.json"
+ICON_CACHE_DIR = Path.home() / ".cache" / "miraos" / "store-icons"
+FLATHUB_SEARCH_URL = "https://flathub.org/api/v2/search"
+INDEX_MAX_AGE_DAYS = 7
+INDEX_MAX_COMPONENTS = 40000
+
+
+def _parse_appstream_file(path: Path, out: list) -> None:
+    """Stream one AppStream XML (gzip optional) into compact dicts."""
+    opener = gzip.open if path.name.endswith(".gz") else open
+    try:
+        with opener(path, "rb") as fh:  # noqa: SIM115
+            for _event, elem in ET.iterparse(fh, events=("end",)):
+                if not elem.tag.endswith("component"):
+                    continue
+                comp: dict = {}
+                for child in elem:
+                    tag = child.tag.split("}")[-1]
+                    if tag in ("id", "name", "summary", "pkgname"):
+                        text = (child.text or "").strip()
+                        if text and tag not in comp:
+                            comp[tag] = text[:140]
+                    elif (tag == "icon" and child.get("name")
+                          and "icon_name" not in comp):
+                        comp["icon_name"] = child.get("name", "")[:100]
+                if comp.get("name") and comp.get("id"):
+                    out.append(comp)
+                elem.clear()
+    except (OSError, ET.ParseError, ValueError):
+        pass
+
+
+def build_appstream_index(force: bool = False) -> list:
+    """Compact index of every AppStream component, cached on disk for 7 days."""
+    if INDEX_CACHE.is_file() and not force:
+        try:
+            cached = json.loads(INDEX_CACHE.read_text("utf-8"))
+            age_days = (time.time() - float(cached.get("built", 0))) / 86400.0
+            if age_days < INDEX_MAX_AGE_DAYS and isinstance(cached.get("apps"), list):
+                return cached["apps"]
+        except (OSError, ValueError, TypeError):
+            pass
+    index: list = []
+    seen_paths: set = set()
+    for pattern in APPSTREAM_GLOBS:
+        for f in glob.glob(pattern, recursive=True):
+            rp = os.path.realpath(f)
+            if rp in seen_paths:
+                continue
+            seen_paths.add(rp)
+            _parse_appstream_file(Path(f), index)
+            if len(index) >= INDEX_MAX_COMPONENTS:
+                break
+        if len(index) >= INDEX_MAX_COMPONENTS:
+            break
+    uniq: list = []
+    seen_ids: set = set()
+    for comp in index:
+        if comp["id"] not in seen_ids:
+            seen_ids.add(comp["id"])
+            uniq.append(comp)
+    try:
+        INDEX_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        INDEX_CACHE.write_text(
+            json.dumps({"built": time.time(), "apps": uniq}), "utf-8")
+    except OSError:
+        pass
+    return uniq
+
+
+def _theme():
+    try:
+        display = Gdk.Display.get_default()
+        if display is None:
+            return None
+        return Gtk.IconTheme.get_for_display(display)
+    except Exception:
+        return None
+
+
+def resolve_app_icon(names) -> str:
+    """First theme-resolvable icon among candidate names (Papirus first)."""
+    theme = _theme()
+    papirus = Path.home() / ".local/share/icons/Papirus-Dark"
+    for raw in names:
+        for name in {str(raw).strip(), str(raw).strip().lower()}:
+            if not name:
+                continue
+            if theme is not None:
+                try:
+                    if theme.has_icon(name):
+                        return name
+                except Exception:
+                    pass
+            for root in (papirus, Path("/usr/share/pixmaps")):
+                if root.is_dir():
+                    hits = list(root.glob(f"*/apps/{name}.*")) or \
+                        list(root.glob(f"{name}.*"))
+                    if hits:
+                        return name
+    return ""
+
+
+def flathub_search(query: str, timeout: float = 6.0) -> list:
+    """Query the Flathub search API; tolerant of response shapes."""
+    url = FLATHUB_SEARCH_URL + "?" + urllib.parse.urlencode({"q": query})
+    req = urllib.request.Request(url, headers={"User-Agent": "MiraOS-Store/2.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+    except (OSError, ValueError, urllib.error.URLError):
+        return []
+    results = data
+    if isinstance(data, dict):
+        results = (data.get("results") or data.get("apps")
+                   or data.get("hits") or [])
+    out: list = []
+    if isinstance(results, list):
+        for item in results[:12]:
+            if not isinstance(item, dict):
+                continue
+            app_id = str(item.get("app_id") or item.get("id")
+                         or item.get("bundle") or "")
+            name = str(item.get("name") or item.get("title") or app_id)
+            if not app_id and not name:
+                continue
+            out.append({
+                "id": app_id or name,
+                "app_id": app_id,
+                "name": name[:80],
+                "desc": str(item.get("summary") or item.get("description")
+                            or "")[:160],
+                "icon_url": str(item.get("icon") or item.get("icon_url")
+                                or item.get("logo") or ""),
+                "source": "Flathub",
+            })
+    return out
+
+
+def download_icon(url: str, key: str) -> str:
+    """Cache a remote icon on disk; return the local path or ''."""
+    if not url.startswith(("http://", "https://")):
+        return ""
+    try:
+        low = url.lower()
+        ext = ".png"
+        if ".svg" in low:
+            ext = ".svg"
+        elif ".jpg" in low or ".jpeg" in low:
+            ext = ".jpg"
+        stem = re.sub(r"[^A-Za-z0-9]+", "-", key).strip("-")[:60] or "icon"
+        path = ICON_CACHE_DIR / f"{stem}{ext}"
+        if path.is_file() and path.stat().st_size > 0:
+            return str(path)
+        req = urllib.request.Request(url,
+                                     headers={"User-Agent": "MiraOS-Store/2.0"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = resp.read()
+        if data:
+            ICON_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            return str(path)
+    except (OSError, ValueError, urllib.error.URLError):
+        pass
+    return ""
 
 
 # --------------------------------------------------------------------------- #
@@ -635,8 +827,30 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
     scroll = Gtk.ScrolledWindow()
     scroll.set_hexpand(True); scroll.set_vexpand(True)
     scroll.set_child(list_box)
+
+    # Remote discovery section (AppStream + Flathub) under the catalog list;
+    # it becomes visible while a search query is active.
+    remote_box = Gtk.ListBox()
+    remote_box.add_css_class("zde-app-list")
+    remote_box.set_selection_mode(Gtk.SelectionMode.SINGLE)
+    remote_scroll = Gtk.ScrolledWindow()
+    remote_scroll.set_min_content_height(0)
+    remote_scroll.set_child(remote_box)
+    remote_header = Gtk.Label(xalign=0)
+    remote_header.add_css_class("zde-menu-title")
+    remote_status = Gtk.Label(xalign=0)
+    remote_status.add_css_class("muted")
+    remote_section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+    remote_section.set_visible(False)
+    remote_section.append(remote_header)
+    remote_section.append(remote_status)
+    remote_section.append(remote_scroll)
+
+    cards_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    cards_col.append(scroll)
+    cards_col.append(remote_section)
     cards_frame = Gtk.Frame(); cards_frame.add_css_class("card")
-    cards_frame.set_child(scroll)
+    cards_frame.set_child(cards_col)
     body.append(cards_frame)
 
     # Details pane: rich information for the currently selected app.
@@ -654,8 +868,7 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
             if child is None:
                 break
             det_box.remove(child)
-        icon = _icon(app.get("icon", "mira-store"))
-        icon.set_pixel_size(64)
+        icon = _app_image(app, 64)
         icon.set_halign(Gtk.Align.CENTER)
         det_box.append(icon)
         name = Gtk.Label(label=app["name"]); name.add_css_class("h1")
@@ -665,7 +878,12 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
         desc.add_css_class("muted")
         det_box.append(desc)
         plan = plan_install(app, system)
-        chip = Gtk.Label(label=f"source: {plan[0] if plan else 'appimage'}")
+        # Remote apps carry their own source label (AppStream / Flathub).
+        if app.get("remote"):
+            source_name = str(app.get("source") or "remote")
+        else:
+            source_name = plan[0] if plan else "appimage"
+        chip = Gtk.Label(label=f"source: {source_name}")
         chip.add_css_class("chip"); chip.set_halign(Gtk.Align.CENTER)
         det_box.append(chip)
         # Live metadata row: version, approximate size and install status.
@@ -683,7 +901,12 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
         cats = Gtk.Label(label=app.get("cat", ""))
         cats.add_css_class("muted"); cats.set_halign(Gtk.Align.CENTER)
         det_box.append(cats)
-        if installed:
+        if app.get("remote") and not app.get("app_id"):
+            # Local AppStream hit: the app already lives on this system.
+            note = Gtk.Label(label=tr("Found on this system"))
+            note.add_css_class("muted"); note.set_halign(Gtk.Align.CENTER)
+            det_box.append(note)
+        elif installed:
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             upd = Gtk.Button(label=tr("Update")); upd.add_css_class("ghost")
             upd.connect("clicked", lambda _b, a=app: run_install(a))
@@ -702,15 +925,29 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
             show_details(app)
 
     list_box.connect("row-selected", on_row_selected)
+    remote_box.connect("row-selected", on_row_selected)
 
     current_cat = {"name": "Discover"}
     query = {"text": ""}
 
     def _icon(name: str) -> Gtk.Image:
         theme = Gtk.IconTheme.get_for_display(win.get_display())
-        if theme.has_icon(name):
+        if name and theme.has_icon(name):
             return Gtk.Image.new_from_icon_name(name)
         return Gtk.Image.new_from_icon_name("application-x-executable-symbolic")
+
+    def _app_image(app: dict, size: int) -> Gtk.Image:
+        """Real icon for a catalog or remote app: downloaded file first,
+        then the best theme match (Papirus-Dark preferred), generic last."""
+        icon_file = str(app.get("icon_file") or "")
+        if icon_file and Path(icon_file).is_file():
+            img = Gtk.Image.new_from_file(icon_file)
+        else:
+            candidates = [app.get("icon", "")]
+            candidates += list(app.get("icon_candidates", []))
+            img = _icon(resolve_app_icon([c for c in candidates if c]))
+        img.set_pixel_size(size)
+        return img
 
     def run_install(app: dict, source_override: str | None = None) -> None:
         plan = None
@@ -807,9 +1044,7 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
         box.set_margin_start(10); box.set_margin_end(10)
         row.set_child(box)
 
-        icon = _icon(app.get("icon", "mira-store"))
-        icon.set_pixel_size(40)
-        box.append(icon)
+        box.append(_app_image(app, 40))
 
         texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         texts.set_hexpand(True)
@@ -880,6 +1115,152 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
             list_box.remove(child)
             child = nxt
 
+    # ---- Remote discovery UI machinery (AppStream index + Flathub API) ----
+    remote_state = {"token": 0, "index": None, "building": False,
+                    "debounce": 0}
+
+    def clear_remote() -> None:
+        child = remote_box.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            remote_box.remove(child)
+            child = nxt
+
+    def make_remote_card(item: dict) -> Gtk.ListBoxRow:
+        row = Gtk.ListBoxRow()
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        box.set_margin_top(6); box.set_margin_bottom(6)
+        box.set_margin_start(10); box.set_margin_end(10)
+        row.set_child(box)
+        img = _app_image(item, 34)
+        row._zde_img = img  # type: ignore[attr-defined]
+        box.append(img)
+        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        texts.set_hexpand(True)
+        nm = Gtk.Label(xalign=0)
+        nm.set_markup(f"<b>{GLib.markup_escape_text(item['name'])}</b>")
+        texts.append(nm)
+        if item.get("desc"):
+            d = Gtk.Label(xalign=0); d.set_text(item["desc"])
+            d.add_css_class("muted"); d.set_wrap(True)
+            d.set_max_width_chars(52)
+            texts.append(d)
+        src = Gtk.Label(xalign=0)
+        src.set_markup(
+            f"<span size='small' alpha='60%'>"
+            f"{GLib.markup_escape_text(str(item.get('source', 'Remote')))}"
+            f"</span>")
+        texts.append(src)
+        box.append(texts)
+        if item.get("app_id"):
+            btn = Gtk.Button(label=tr("Install"))
+            btn.add_css_class("primary")
+            btn.connect("clicked", lambda _b, a=item: run_install(a))
+            box.append(btn)
+        else:
+            note = Gtk.Label(label=tr("On this system"))
+            note.add_css_class("muted")
+            box.append(note)
+        row._zde_app = item  # type: ignore[attr-defined]
+        return row
+
+    def populate_appstream(token: int, q: str) -> bool:
+        if token != remote_state["token"]:
+            return False
+        index = remote_state["index"] or []
+        hits = []
+        for comp in index:
+            blob = " ".join((comp.get("name", ""), comp.get("summary", ""),
+                             comp.get("id", ""), comp.get("pkgname", ""))).casefold()
+            if q in blob:
+                hits.append(comp)
+            if len(hits) >= 8:
+                break
+        clear_remote()
+        for comp in hits:
+            candidates = [comp.get("icon_name", ""), comp.get("pkgname", ""),
+                          comp.get("id", ""), comp.get("name", "")]
+            item = {
+                "id": comp.get("id", comp.get("name", "")),
+                "name": comp.get("name", "?"),
+                "desc": comp.get("summary", ""),
+                "cat": "Discover",
+                "pkgs": {},
+                "remote": True,
+                "source": "AppStream",
+                "icon": resolve_app_icon(candidates),
+                "icon_candidates": candidates,
+                "icon_file": "",
+            }
+            remote_box.append(make_remote_card(item))
+        remote_status.set_text(
+            f"{len(hits)} local AppStream match(es)" if hits
+            else "No local AppStream matches — checking Flathub…")
+        return False
+
+    def add_flathub_row(token: int, item: dict) -> bool:
+        if token != remote_state["token"]:
+            return False
+        remote_box.append(make_remote_card(item))
+        return False
+
+    def run_remote_search(token: int, q: str) -> None:
+        # 1) Local AppStream index: instant when cached, otherwise built
+        #    once in the background (the flatpak archive is large).
+        if remote_state["index"] is not None:
+            populate_appstream(token, q)
+        elif not remote_state["building"]:
+            remote_state["building"] = True
+            remote_status.set_text("Building the local AppStream index…")
+
+            def build_worker():
+                idx = build_appstream_index()
+                remote_state["index"] = idx
+                remote_state["building"] = False
+                if token == remote_state["token"]:
+                    GLib.idle_add(populate_appstream, token, q)
+
+            threading.Thread(target=build_worker, daemon=True).start()
+        # 2) Flathub API (fully async; icons cached on disk).
+        def flathub_worker():
+            results = flathub_search(q)
+            if token != remote_state["token"]:
+                return
+            added = 0
+            for item in results:
+                if item.get("icon_url") and added < 6:
+                    item["icon_file"] = download_icon(
+                        item["icon_url"], item["id"] or item["name"])
+                if token != remote_state["token"]:
+                    return
+                item.setdefault("cat", "Discover")
+                item.setdefault("pkgs", {"flatpak": item.get("app_id", "")}
+                                 if item.get("app_id") else {})
+                item.setdefault("remote", True)
+                item.setdefault("icon_candidates",
+                                [item.get("name", ""), item.get("id", "")])
+                GLib.idle_add(add_flathub_row, token, item)
+                added += 1
+            if added == 0 and token == remote_state["token"]:
+                remote_status.set_text(
+                    "No Flathub matches (offline or nothing found).")
+        threading.Thread(target=flathub_worker, daemon=True).start()
+
+    def schedule_remote_search(q: str) -> None:
+        # Debounce keystrokes so the API is queried once per pause.
+        if remote_state["debounce"]:
+            GLib.source_remove(remote_state["debounce"])
+            remote_state["debounce"] = 0
+        remote_state["debounce"] = GLib.timeout_add(
+            350, lambda: (start_remote_search(q), False)[1])
+
+    def start_remote_search(q: str) -> None:
+        remote_state["token"] += 1
+        token = remote_state["token"]
+        clear_remote()
+        remote_status.set_text("Searching AppStream and Flathub…")
+        run_remote_search(token, q)
+
     def refresh() -> None:
         clear_list()
         q = query["text"].casefold()
@@ -917,6 +1298,13 @@ def build_store(win: Gtk.ApplicationWindow, _app) -> None:
             if first_app:
                 list_box.select_row(first)
                 show_details(first_app)
+        # Remote discovery for the active query (debounced, async).
+        if q and len(q) >= 2:
+            remote_section.set_visible(True)
+            remote_header.set_label(f"Remote matches for '{query['text']}'")
+            schedule_remote_search(q)
+        else:
+            remote_section.set_visible(False)
 
     def on_search(entry: Gtk.SearchEntry) -> None:
         query["text"] = entry.get_text()

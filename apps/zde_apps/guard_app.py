@@ -128,8 +128,20 @@ def build_guard(win: Gtk.ApplicationWindow, _app) -> None:
     mgr_label.set_text(tr("Package manager") + ": " + (mgr_id or tr("missing")))
     upd_card.append(mgr_label)
     check_btn = Gtk.Button(label=tr("Check for updates")); check_btn.add_css_class("ghost")
+    # MiraOS cloud updates (OTA) straight from the official repository.
+    ota_btn = Gtk.Button(label=tr("Check MiraOS updates"))
+    ota_btn.add_css_class("ghost")
+    def launch_ota(_b):
+        updater = shutil.which("mira-update")
+        if updater:
+            subprocess.Popen([updater], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+    ota_btn.connect("clicked", launch_ota)
+    upd_btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    upd_btn_row.append(check_btn); upd_btn_row.append(ota_btn)
     upd_list = Gtk.ListBox(); upd_list.add_css_class("card")
-    upd_card.append(check_btn)
+    upd_card.append(upd_btn_row)
     upd_card.append(upd_list)
     root.append(upd_card)
 

@@ -19,7 +19,8 @@ from datetime import datetime
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+gi.require_version("Gdk", "4.0")
+from gi.repository import GLib, Gdk, Gtk  # noqa: E402
 
 from . import preferences  # noqa: E402
 from .icons import resolve as _resolve  # noqa: E402
@@ -39,33 +40,21 @@ def _have(cmd: str) -> bool:
     return bool(_run(["sh", "-c", f"command -v {cmd}"]))
 
 
-def build_control_center(panel) -> Gtk.MenuButton:
+def _icon_available(name: str) -> bool:
+    """True when the live icon theme ships the requested icon."""
+    if not name:
+        return False
+    try:
+        display = Gdk.Display.get_default()
+        theme = Gtk.IconTheme.get_for_display(display) if display else None
+        return bool(theme is not None and theme.has_icon(name))
+    except Exception:
+        return False
+
+
+def build_control_center(panel) -> Gtk.Widget:
     app = panel.get_application()
     prefs = preferences.load()
-
-    btn = Gtk.MenuButton()
-    btn.add_css_class("zde-cc-capsule")
-    btn.set_tooltip_text("Control Center")
-
-    cap = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
-    icons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
-    # Professional Papirus artwork first; the hand-made marks stay only as
-    # last-resort fallbacks on systems without the theme.
-    net_ic = Gtk.Image.new_from_icon_name(_resolve(
-        ["network-wireless", "zde-ic-wifi"], "zde-ic-wifi"))
-    vol_ic = Gtk.Image.new_from_icon_name(_resolve(
-        ["audio-volume-high", "audio-volume-high-symbolic"],
-        "audio-volume-high-symbolic"))
-    power_ic = Gtk.Image.new_from_icon_name(_resolve(
-        ["battery", "zde-ic-power"], "zde-ic-power"))
-    kb_lbl = Gtk.Label(label=str(prefs.get("keyboard_layout", "us")).upper())
-    kb_lbl.add_css_class("zde-cc-kb")
-    clock = Gtk.Label(label=datetime.now().strftime("%H:%M"))
-    clock.add_css_class("zde-clock")
-    for w in (net_ic, vol_ic, power_ic, kb_lbl, clock):
-        icons.append(w)
-    cap.append(icons)
-    btn.set_child(cap)
 
     pop = Gtk.Popover()
     pop.add_css_class("zde-popover")
@@ -74,7 +63,68 @@ def build_control_center(panel) -> Gtk.MenuButton:
     card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
     card.set_size_request(340, -1)
     pop.set_child(card)
-    btn.set_popover(pop)
+
+    # ---- Clean monochrome system tray (KDE / Windows 11 style) -------------
+    # 16px white symbolic icons, no coloured boxes: volume, night light,
+    # input-language indicator, Wi-Fi, the Control Center arrow and a
+    # two-line clock/date block at the far right.
+    tray = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+    tray.add_css_class("zde-tray")
+
+    def tray_icon_button(icon_name: str, tooltip: str):
+        b = Gtk.Button()
+        b.add_css_class("zde-tray-btn")
+        img = Gtk.Image.new_from_icon_name(icon_name)
+        img.set_pixel_size(16)
+        b.set_child(img)
+        b.set_tooltip_text(tooltip)
+        tray.append(b)
+        return b, img
+
+    vol_btn, vol_tray_ic = tray_icon_button(
+        "audio-volume-high-symbolic", "Sound — click to mute or unmute")
+    vol_btn.connect("clicked", lambda _b: _run(
+        ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]))
+
+    nl_btn, _nl_ic = tray_icon_button(
+        "weather-clear-night-symbolic", "Night Light & display settings")
+    nl_btn.connect("clicked", lambda _b: open_settings("display"))
+
+    lang_btn = Gtk.Button()
+    lang_btn.add_css_class("zde-tray-btn")
+    lang_btn.add_css_class("zde-lang-btn")
+    lang_value = Gtk.Label(label=str(prefs.get("keyboard_layout", "us")).upper())
+    lang_btn.set_child(lang_value)
+    lang_btn.set_tooltip_text("Input language — click to switch")
+    lang_btn.connect("clicked", lambda _b: cycle_layout(_b))
+    tray.append(lang_btn)
+
+    wifi_btn, wifi_tray_ic = tray_icon_button(
+        "network-wireless-signal-excellent-symbolic", "Network settings")
+    wifi_btn.connect("clicked", lambda _b: open_settings("network"))
+
+    cc_btn = Gtk.MenuButton()
+    cc_btn.add_css_class("zde-tray-btn")
+    cc_btn.set_tooltip_text("Control Center")
+    cc_arrow = Gtk.Image.new_from_icon_name(
+        "pan-up-symbolic" if _icon_available("pan-up-symbolic")
+        else "go-up-symbolic")
+    cc_arrow.set_pixel_size(16)
+    cc_btn.set_child(cc_arrow)
+    cc_btn.set_popover(pop)
+    tray.append(cc_btn)
+
+    clock_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+    clock_box.add_css_class("zde-tray-clock")
+    tray_time = Gtk.Label(label="--:--")
+    tray_time.add_css_class("zde-clock-time")
+    tray_time.set_xalign(1.0)
+    tray_date = Gtk.Label(label="")
+    tray_date.add_css_class("zde-clock-date")
+    tray_date.set_xalign(1.0)
+    clock_box.append(tray_time)
+    clock_box.append(tray_date)
+    tray.append(clock_box)
 
     # ---- Clock and date ----
     big_clock = Gtk.Label(label=datetime.now().strftime("%H:%M"))
@@ -185,6 +235,12 @@ def build_control_center(panel) -> Gtk.MenuButton:
             vol_ic2.set_from_icon_name(_resolve(
                 ["audio-volume-high", "audio-volume-high-symbolic"],
                 "audio-volume-high-symbolic"))
+        # Tray volume mark stays monochrome symbolic (white via CSS).
+        tray_vol = ("audio-volume-muted-symbolic" if muted or v == 0
+                    else "audio-volume-low-symbolic" if v < 35
+                    else "audio-volume-medium-symbolic" if v < 70
+                    else "audio-volume-high-symbolic")
+        vol_tray_ic.set_from_icon_name(tray_vol)
         mute_b.set_icon_name(_resolve(
             ["audio-volume-high", "audio-volume-high-symbolic"],
             "audio-volume-high-symbolic") if muted else _resolve(
@@ -280,18 +336,28 @@ def build_control_center(panel) -> Gtk.MenuButton:
     def apply_layout(layout: str):
         state["layout"] = layout
         kb_value.set_label(layout.upper())
-        kb_lbl.set_label(layout.upper())
+        lang_value.set_label(layout.upper())
         preferences.save({"keyboard_layout": layout})
         ipc = getattr(app, "ipc", None)
         if ipc is not None:
             ipc.send_command("set_keyboard_layout", layout)
 
     def cycle_layout(_b):
+        # Prefer the configured input sources (Settings > Keyboard, Mouse &
+        # Input); fall back to every known layout when none are configured.
         try:
-            idx = ordered.index(state["layout"])
+            sources = [str(x) for x in
+                       preferences.load().get("keyboard_layouts", [])]
+        except Exception:
+            sources = []
+        if not sources:
+            sources = ordered
+        cur = str(preferences.load().get("keyboard_layout", state["layout"]))
+        try:
+            idx = sources.index(cur)
         except ValueError:
             idx = -1
-        apply_layout(ordered[(idx + 1) % len(ordered)])
+        apply_layout(sources[(idx + 1) % len(sources)])
 
     kb_cycle.connect("clicked", cycle_layout)
 
@@ -322,13 +388,29 @@ def build_control_center(panel) -> Gtk.MenuButton:
 
     def refresh():
         now = datetime.now()
-        clock.set_label(now.strftime("%H:%M"))
         big_clock.set_label(now.strftime("%H:%M"))
         date_lbl.set_label(now.strftime("%A, %d %B"))
-        net_lbl.set_label(network_text())
+        # Two-line tray clock: 12-hour time over a compact date.
+        tray_time.set_label(now.strftime("%I:%M %p").lstrip("0"))
+        tray_date.set_label(f"{now.month}/{now.day}/{now.year % 100:02d}")
+        net_txt = network_text()
+        net_lbl.set_label(net_txt)
+        # Wi-Fi tray mark follows the connection state.
+        if net_txt.startswith("Offline"):
+            wifi_tray_ic.set_from_icon_name("network-offline-symbolic")
+        elif net_txt.startswith("Wi-Fi"):
+            wifi_tray_ic.set_from_icon_name(
+                "network-wireless-signal-excellent-symbolic"
+                if _icon_available("network-wireless-signal-excellent-symbolic")
+                else "network-wireless-symbolic")
+        else:
+            wifi_tray_ic.set_from_icon_name(
+                "network-wired-symbolic"
+                if _icon_available("network-wired-symbolic")
+                else "network-wireless-symbolic")
         sync_audio()
         return True
 
     refresh()
     GLib.timeout_add_seconds(2, refresh)
-    return btn
+    return tray

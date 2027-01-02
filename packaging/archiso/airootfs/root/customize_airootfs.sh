@@ -188,6 +188,8 @@ cat > /etc/miraos-firstboot <<'NOTE'
 MiraOS 2.0 first boot:
 - Mira Store installs Wine/Waydroid/VM tools and Brave + AB Download Manager.
 - Waydroid: run "pkexec waydroid init" once, then "waydroid show-full-ui".
+- MiraOS Updater (mira-update): cloud updates from the official GitHub
+  repository — check, read the changelog and install without re-installing.
 - The current ZDE compositor is the nested (winit) build; the native
   DRM/KMS backend is on the roadmap. The X11/Openbox bridge is transparent.
 NOTE

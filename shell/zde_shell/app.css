@@ -491,6 +491,45 @@ scrollbar slider:hover { background-color: @subtext; }
 .zde-cc-seg-on { background: alpha(@accent,.2); border-color: alpha(@accent,.5); color: @accent; }
 
 /* ===========================================================================
+   Clean monochrome system tray (KDE / Windows 11 style)
+   16px white symbolic icons, no coloured boxes; two-line clock at the end.
+   =========================================================================== */
+.zde-tray {
+  margin-left: 2px;
+}
+.zde-tray-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: #ffffff;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0 4px;
+  transition: background-color 140ms ease, transform 130ms ease;
+}
+.zde-tray-btn:hover { background: alpha(@overlay, 0.75); }
+.zde-tray-btn:active { transform: scale(0.92); }
+.zde-tray-btn image { color: #ffffff; }
+.zde-lang-btn { min-width: 32px; }
+.zde-lang-btn label {
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+.zde-tray-clock { padding: 0 6px 0 8px; }
+.zde-clock-time {
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.zde-clock-date {
+  color: @subtext;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===========================================================================
    Mira Command Palette (Mod+K)
    =========================================================================== */
 .zde-palette-window, .zde-palette-window.background {
