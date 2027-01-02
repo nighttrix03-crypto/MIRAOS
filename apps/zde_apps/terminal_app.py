@@ -449,6 +449,11 @@ class TerminalView(Gtk.Widget):
         self.queue_draw()
         return True
 
+    def stop_blink(self) -> None:
+        if self._blink_id:
+            GLib.source_remove(self._blink_id)
+            self._blink_id = 0
+
     def _on_core_data(self, _data: bytes) -> None:
         # Data was already fed by the tab owner? The core feeds itself from the
         # watch; keep this hook for future per-view status updates.
@@ -968,10 +973,75 @@ class TerminalTab:
         view = TerminalView(self, core, app.prefs)
         self.views.append(view)
         self.focused = view
-        frame = Gtk.Frame()
-        frame.add_css_class("view")
-        frame.set_child(view)
-        self.pane_holder.append(frame)
+        # Logical pane tree: leaves hold TerminalView objects, splits hold
+        # an orientation and a ratio. The Gtk.Paned widgets are rebuilt from
+        # scratch on every change because unparenting a child from a
+        # Gtk.Paned in GTK 4.24 leaves a dangling child pointer (crash in
+        # gtk_paned_get_request_mode).
+        self.layout: dict = {"kind": "leaf", "view": view}
+        self._tree_root: Gtk.Widget | None = None
+        self._paned_specs: list[tuple[Gtk.Paned, dict]] = []
+        self.rebuild_panes()
+
+    # -- Pane tree --------------------------------------------------------- #
+    def _capture_ratios(self) -> None:
+        for paned, node in self._paned_specs:
+            size = (paned.get_width() if node["orientation"] == Gtk.Orientation.HORIZONTAL
+                    else paned.get_height())
+            pos = paned.get_position()
+            if size > 0 and 0 <= pos <= size:
+                node["ratio"] = max(0.05, min(0.95, pos / float(size)))
+
+    def _build_node(self, node: dict) -> Gtk.Widget:
+        if node["kind"] == "leaf":
+            frame = Gtk.Frame()
+            frame.add_css_class("view")
+            frame.set_child(node["view"])
+            return frame
+        paned = Gtk.Paned.new(node["orientation"])
+        paned.set_hexpand(True)
+        paned.set_vexpand(True)
+        start = self._build_node(node["a"])
+        end = self._build_node(node["b"])
+        paned.set_start_child(start)
+        paned.set_end_child(end)
+        self._paned_specs.append((paned, node))
+        return paned
+
+    def rebuild_panes(self) -> None:
+        self._capture_ratios()
+        # Detach views from their old frames, then drop the old container.
+        for view in self.views:
+            if view.get_parent() is not None:
+                view.unparent()
+        if self._tree_root is not None:
+            if self._tree_root.get_parent() is self.pane_holder:
+                self.pane_holder.remove(self._tree_root)
+            self._tree_root = None
+        self._paned_specs = []
+        root = self._build_node(self.layout)
+        self._tree_root = root
+        self.pane_holder.append(root)
+        attempts = [0]
+
+        def _apply_positions() -> bool:
+            pending = False
+            for paned, node in list(self._paned_specs):
+                if paned.get_parent() is None:
+                    continue
+                size = (paned.get_width()
+                        if node["orientation"] == Gtk.Orientation.HORIZONTAL
+                        else paned.get_height())
+                if size > 40:
+                    paned.set_position(int(size * float(node.get("ratio", 0.5))))
+                else:
+                    pending = True
+            attempts[0] += 1
+            if pending and attempts[0] < 6:
+                GLib.timeout_add(30, _apply_positions)
+            return False
+
+        GLib.idle_add(_apply_positions)
 
     def _search_key(self, _ctrl, keyval, _kc, state) -> bool:
         if keyval == Gdk.KEY_Escape:
@@ -1051,6 +1121,7 @@ class TerminalTab:
 
     def shutdown(self) -> None:
         for view in list(self.views):
+            view.stop_blink()
             view.core.close()
 
 
@@ -1188,89 +1259,65 @@ class TerminalApp:
             self.split_tab(self.active, orientation)
 
     def split_tab(self, tab: TerminalTab, orientation: Gtk.Orientation) -> None:
-        # Defer to the next main-loop turn: unparenting a child of a Gtk.Paned
-        # that was created in the current turn triggers a GTK 4.24 layout
-        # crash. A real user click always lands in a later turn; deferring
-        # also makes programmatic back-to-back splits safe.
-        GLib.idle_add(self._split_tab_now, tab, orientation)
-
-    def _split_tab_now(self, tab: TerminalTab,
-                       orientation: Gtk.Orientation) -> bool:
-        if tab not in self.tabs:
-            return False
         old = tab.focused or (tab.views[-1] if tab.views else None)
         if old is None:
-            return False
-        old_frame = old.get_parent()
-        parent = old_frame.get_parent()
-        # Capture the slot before detaching the frame.
-        was_start = (isinstance(parent, Gtk.Paned)
-                     and parent.get_start_child() is old_frame)
-
+            return
         shell = str(self.prefs.get("shell", "")).strip() or None
         core = TerminalCore(80, 24, int(self.prefs.get("scrollback", 5000)),
                             shell or "", os.getcwd())
         new_view = TerminalView(tab, core, self.prefs)
-        new_frame = Gtk.Frame()
-        new_frame.add_css_class("view")
-        new_frame.set_child(new_view)
 
-        old_frame.unparent()
-        paned = Gtk.Paned.new(orientation)
-        paned.set_hexpand(True)
-        paned.set_vexpand(True)
-        paned.set_start_child(old_frame)
-        paned.set_end_child(new_frame)
+        def insert(node: dict) -> dict:
+            if node["kind"] == "leaf":
+                if node["view"] is old:
+                    return {
+                        "kind": "split",
+                        "orientation": orientation,
+                        "ratio": 0.5,
+                        "a": node,
+                        "b": {"kind": "leaf", "view": new_view},
+                    }
+                return node
+            node["a"] = insert(node["a"])
+            node["b"] = insert(node["b"])
+            return node
 
-        if isinstance(parent, Gtk.Paned):
-            if was_start:
-                parent.set_start_child(paned)
-            else:
-                parent.set_end_child(paned)
-        else:
-            tab.pane_holder.append(paned)
-
-        def _half():
-            size = (paned.get_width() if orientation == Gtk.Orientation.HORIZONTAL
-                    else paned.get_height())
-            if size > 80:
-                paned.set_position(size // 2)
-            return False
-
-        GLib.idle_add(_half)
+        tab.layout = insert(tab.layout)
         tab.views.append(new_view)
         tab.focused = new_view
+        tab.chip.set_tooltip_text(_("Split pane"))
+        tab.rebuild_panes()
         new_view.grab_focus()
-        return False
 
     def close_view(self, tab: TerminalTab, view: TerminalView) -> None:
         if len(tab.views) <= 1:
             self.close_tab(tab)
             return
-        frame = view.get_parent()
-        parent = frame.get_parent() if frame else None
+        view.stop_blink()
         view.core.close()
         if view in tab.views:
             tab.views.remove(view)
-        if isinstance(parent, Gtk.Paned):
-            other = (parent.get_end_child()
-                     if parent.get_start_child() is frame
-                     else parent.get_start_child())
-            grand = parent.get_parent()
-            was_start = (isinstance(grand, Gtk.Paned)
-                         and grand.get_start_child() is parent)
-            if other is not None:
-                other.unparent()
-            parent.unparent()
-            if isinstance(grand, Gtk.Paned) and other is not None:
-                if was_start:
-                    grand.set_start_child(other)
-                else:
-                    grand.set_end_child(other)
-            elif grand is tab.pane_holder and other is not None:
-                tab.pane_holder.append(other)
-        if tab.views:
+
+        def remove(node: dict):
+            if node["kind"] == "leaf":
+                return None if node["view"] is view else node
+            left = remove(node["a"])
+            right = remove(node["b"])
+            if left is None:
+                return right
+            if right is None:
+                return left
+            node["a"], node["b"] = left, right
+            return node
+
+        tab.layout = remove(tab.layout) or tab.layout
+        if not tab.views:
+            self.close_tab(tab)
+            return
+        if tab.focused not in tab.views:
             tab.focused = tab.views[-1]
+        tab.rebuild_panes()
+        if tab.focused:
             tab.focused.grab_focus()
 
     # -- Font zoom --------------------------------------------------------- #
