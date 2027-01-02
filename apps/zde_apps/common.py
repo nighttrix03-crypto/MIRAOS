@@ -49,6 +49,34 @@ def shell_pkg_dir() -> Path | None:
     return None
 
 
+def activate_icon_theme() -> None:
+    """Prefer the Papirus icon theme (via the shell helper when available)."""
+    pkg = shell_pkg_dir()
+    if pkg is not None:
+        parent = str(pkg.parent)
+        if parent not in sys.path:
+            sys.path.insert(0, parent)
+    try:
+        from zde_shell import icons  # type: ignore
+        icons.activate_preferred_theme()
+    except ImportError:
+        pass
+
+
+def resolve_icon(candidates, fallback: str = "application-x-executable") -> str:
+    """Theme-aware icon resolution (shell helper when available)."""
+    pkg = shell_pkg_dir()
+    if pkg is not None:
+        parent = str(pkg.parent)
+        if parent not in sys.path:
+            sys.path.insert(0, parent)
+    try:
+        from zde_shell import icons  # type: ignore
+        return icons.resolve(candidates, fallback)
+    except ImportError:
+        return list(candidates)[0] if candidates else fallback
+
+
 def init_i18n(prefs: dict):
     """Load the shared shell i18n engine and activate the saved language.
 
@@ -236,6 +264,7 @@ def launch(key: str, title: str, width: int, height: int, build) -> int:
     prefs = settings()
     theme_id = str(prefs.get("theme", "catppuccin-mocha"))
     i18n = init_i18n(prefs)
+    activate_icon_theme()
     rtl = bool(i18n.is_rtl())
 
     class _App(Gtk.Application):

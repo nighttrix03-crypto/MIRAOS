@@ -132,6 +132,9 @@ pub struct ZdeState {
     pub split_ratio: f32,
     /// Gap between windows (logical pixels), adjustable from the Settings app.
     pub gap: i32,
+    /// True when the shell bar sits at the top (macOS/GNOME style); the
+    /// window area then reserves the top instead of the bottom.
+    pub panel_top: bool,
     /// Stable numeric ID for each window (for the taskbar over IPC).
     pub window_seq: u64,
     pub window_ids: HashMap<Window, u64>,
@@ -201,6 +204,7 @@ impl ZdeState {
             layout_mode: LayoutMode::MasterStack,
             split_ratio: 0.55,
             gap: crate::layout::WINDOW_GAP,
+            panel_top: false,
             window_seq: 1,
             window_ids: HashMap::new(),
             floating_geos: HashMap::new(),
@@ -390,6 +394,20 @@ impl ZdeState {
                 if let Some(ratio) = cmd.get("arg").and_then(Value::as_f64) {
                     self.split_ratio = (ratio as f32).clamp(0.25, 0.75);
                     self.relayout_active();
+                }
+            }
+            "set_panel_position" => {
+                // arg = "top" | "bottom": move the reserved bar zone.
+                if let Some(arg) = cmd.get("arg").and_then(Value::as_str) {
+                    let top = arg == "top";
+                    if self.panel_top != top {
+                        self.panel_top = top;
+                        self.relayout_active();
+                        self.broadcast(json!({
+                            "event": "panel_position",
+                            "value": if top { "top" } else { "bottom" }
+                        }));
+                    }
                 }
             }
             "set_idle_policy" => {
@@ -619,6 +637,7 @@ impl ZdeState {
             mode,
             ratio,
             self.gap,
+            self.panel_top,
             &mut self.floating_geos,
         );
         self.request_redraw();

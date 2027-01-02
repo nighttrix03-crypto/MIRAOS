@@ -105,6 +105,9 @@ class ZdeApp(Gtk.Application):
         # Activate the saved interface language before any widget is built.
         from . import i18n as _i18n
         _i18n.set_language(str(self.prefs.get("language", "en")))
+        # Prefer the professional Papirus icon theme when installed.
+        from . import icons as _icons
+        _icons.activate_preferred_theme()
         self.css_provider = Gtk.CssProvider()
         try:
             theme_mod.apply_to_provider(self.css_provider, self.prefs.get("theme"))
@@ -202,6 +205,9 @@ class ZdeApp(Gtk.Application):
                                       str(self.prefs.get("layout_mode", "master_stack")))
                 self.ipc.send_command("set_split_ratio",
                                       float(self.prefs.get("split_ratio", 0.55)))
+                # Restore the saved bar position (top bar / bottom dock).
+                self.ipc.send_command("set_panel_position",
+                                      str(self.prefs.get("panel_position", "bottom")))
                 # Push the saved idle policy (screen blank / auto suspend).
                 self.ipc.send_command("set_idle_policy", {
                     "blank": int(self.prefs.get("screen_blank_timeout", 300)),

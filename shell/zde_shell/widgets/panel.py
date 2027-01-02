@@ -21,6 +21,7 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from ..control_center import build_control_center  # noqa: E402
+from ..icons import resolve as _resolve  # noqa: E402
 
 PANEL_HEIGHT = 46
 MAX_WORKSPACES = 5
@@ -169,6 +170,7 @@ class Panel(Gtk.ApplicationWindow):
         self.max_workspaces = max_workspaces
         self._dock_height = PANEL_HEIGHT
         self._dock_opacity = 1.0
+        self._panel_position = "bottom"
 
         self._muted = False
         self._volume = 0
@@ -188,11 +190,11 @@ class Panel(Gtk.ApplicationWindow):
         root.add_css_class("zde-pill")
         self.set_child(root)
 
-        # Start button: official MiraOS logo mark.
+        # Start button: official MiraOS logo mark (large and commanding).
         menu_btn = Gtk.Button()
         menu_btn.add_css_class("zde-start")
         start_logo = Gtk.Image.new_from_icon_name("miraos-logo")
-        start_logo.set_pixel_size(28)
+        start_logo.set_pixel_size(32)
         menu_btn.set_child(start_logo)
         menu_btn.set_tooltip_text("Start Menu / App Launcher (Mod+D)")
         menu_btn.connect("clicked", lambda _b: self.on_open_launcher())
@@ -249,7 +251,9 @@ class Panel(Gtk.ApplicationWindow):
 
         self.net_btn = Gtk.MenuButton()
         self.net_btn.add_css_class("zde-icon-btn")
-        self.net_btn.set_icon_name("network-offline-symbolic")
+        self.net_btn.set_icon_name(_resolve(
+            ["network-wireless", "network-offline-symbolic",
+             "network-offline"], "network-offline-symbolic"))
         self.net_popover = self._build_network_popover()
         self.net_btn.set_popover(self.net_popover)
 
@@ -259,7 +263,9 @@ class Panel(Gtk.ApplicationWindow):
 
         # Quick settings button
         settings_btn = Gtk.Button()
-        settings_btn.set_icon_name("preferences-system-symbolic")
+        settings_btn.set_icon_name(_resolve(
+            ["preferences-system", "preferences-system-symbolic",
+             "emblem-system"], "preferences-system-symbolic"))
         settings_btn.add_css_class("zde-icon-btn")
         settings_btn.set_tooltip_text("Settings")
         settings_btn.connect("clicked", self._open_settings)
@@ -267,7 +273,9 @@ class Panel(Gtk.ApplicationWindow):
 
         # Close the active window
         close_btn = Gtk.Button()
-        close_btn.set_icon_name("window-close-symbolic")
+        close_btn.set_icon_name(_resolve(
+            ["window-close", "window-close-symbolic"],
+            "window-close-symbolic"))
         close_btn.add_css_class("zde-icon-btn")
         close_btn.set_tooltip_text("Close active window (Mod+Q)")
         close_btn.connect("clicked", lambda _b: self.on_close_window())
@@ -275,8 +283,11 @@ class Panel(Gtk.ApplicationWindow):
 
         # ---- Mira AI button (opens the AI assistant; Mod+A) ----
         ai_btn = Gtk.Button()
-        ai_btn.set_icon_name("mira-ai")
         ai_btn.add_css_class("zde-icon-btn")
+        ai_icon = Gtk.Image.new_from_icon_name(
+            _resolve(["mira-ai", "applications-science"], "mira-ai"))
+        ai_icon.set_pixel_size(24)
+        ai_btn.set_child(ai_icon)
         ai_btn.set_tooltip_text("Mira AI — smart assistant (Mod+A)")
         ai_btn.connect("clicked", lambda _b: (
             self.on_open_ai() if self.on_open_ai else None
@@ -367,6 +378,15 @@ class Panel(Gtk.ApplicationWindow):
         else:
             self.set_title("zde-panel")
             self.set_default_size(-1, PANEL_HEIGHT)
+
+        # Apply the saved bar position (top bar or bottom dock) after the
+        # layer surface is initialized.
+        try:
+            from .. import preferences as _prefs_mod
+            _pos = _prefs_mod.load().get("panel_position", "bottom")
+        except Exception:
+            _pos = "bottom"
+        self.apply_position(str(_pos))
 
         # Lightweight timers: clock every second, audio every 2 seconds, network every 5 seconds.
         self._tick_clock()
@@ -489,6 +509,62 @@ class Panel(Gtk.ApplicationWindow):
             self.set_opacity(value)
         except Exception:
             pass
+
+    # ------------------------- Position ----------------------------------- #
+    def apply_position(self, pos: str) -> None:
+        """Move the bar between the top (macOS/GNOME style) and the bottom.
+
+        Re-anchors the layer-shell surface and flips the floating gap of the
+        pill so the bar keeps its hover clearance on either edge.
+        """
+        top = str(pos) == "top"
+        self._panel_position = "top" if top else "bottom"
+        try:
+            if HAS_LAYER_SHELL:
+                for edge in (Gtk4LayerShell.Edge.TOP,
+                             Gtk4LayerShell.Edge.BOTTOM,
+                             Gtk4LayerShell.Edge.LEFT,
+                             Gtk4LayerShell.Edge.RIGHT):
+                    Gtk4LayerShell.set_anchor(self, edge, False)
+                Gtk4LayerShell.set_edge(
+                    self,
+                    Gtk4LayerShell.Edge.TOP if top
+                    else Gtk4LayerShell.Edge.BOTTOM)
+                anchored = (Gtk4LayerShell.Edge.TOP if top
+                            else Gtk4LayerShell.Edge.BOTTOM)
+                Gtk4LayerShell.set_anchor(self, anchored, True)
+                for edge in (Gtk4LayerShell.Edge.LEFT,
+                             Gtk4LayerShell.Edge.RIGHT):
+                    Gtk4LayerShell.set_anchor(self, edge, True)
+                Gtk4LayerShell.set_exclusive_zone(self, self._dock_height)
+        except (TypeError, ValueError, AttributeError):
+            pass
+        # Flip the floating gap from the pill's bottom edge to its top edge.
+        try:
+            root = self.get_child()
+            if root is not None:
+                if top:
+                    root.add_css_class("zde-pill-top")
+                else:
+                    root.remove_css_class("zde-pill-top")
+        except Exception:
+            pass
+
+    def set_panel_position(self, pos: str) -> None:
+        """Apply, persist and broadcast a new bar position."""
+        pos = "top" if str(pos) == "top" else "bottom"
+        self.apply_position(pos)
+        try:
+            from .. import preferences
+            prefs = preferences.load()
+            prefs["panel_position"] = pos
+            preferences.save(prefs)
+        except Exception:
+            pass
+        app = self.get_application()
+        ipc = getattr(app, "ipc", None)
+        if ipc is not None:
+            ipc.send_command("set_panel_position", pos)
 
     # ------------------------- Layout ------------------------------------- #
     # Layout strategy metadata: mode id -> (icon, human label).
@@ -647,10 +723,16 @@ class Panel(Gtk.ApplicationWindow):
 
     def _refresh_network(self) -> bool:
         kind, label = query_network()
+        # Papirus colored icons first, symbolic fallbacks for bare systems.
         icon = {
-            "wifi": "network-wireless-symbolic",
-            "ethernet": "network-wired-symbolic",
-        }.get(kind, "network-offline-symbolic")
+            "wifi": _resolve(["network-wireless",
+                              "network-wireless-symbolic"],
+                             "network-wireless-symbolic"),
+            "ethernet": _resolve(["network-wired",
+                                  "network-wired-symbolic"],
+                                 "network-wired-symbolic"),
+        }.get(kind, _resolve(["network-offline", "network-offline-symbolic"],
+                             "network-offline-symbolic"))
         self.net_btn.set_icon_name(icon)
         self.net_btn.set_tooltip_text(f"Network: {label}")
         if hasattr(self, "net_status"):
@@ -790,29 +872,38 @@ class Panel(Gtk.ApplicationWindow):
             if cand and Panel._theme_has(cand):
                 return cand
 
-        # Mapped symbolic fallbacks for well-known apps.
+        # Mapped candidates for well-known apps: crisp Papirus artwork
+        # first, symbolic names as fallback on systems without Papirus.
         table = {
-            "foot": "utilities-terminal-symbolic",
-            "footclient": "utilities-terminal-symbolic",
-            "org.gnome.nautilus": "system-file-manager-symbolic",
-            "nautilus": "system-file-manager-symbolic",
-            "thunar": "system-file-manager-symbolic",
-            "dolphin": "system-file-manager-symbolic",
-            "chromium": "web-browser-symbolic",
-            "google-chrome": "web-browser-symbolic",
-            "org.gnome.texteditor": "text-editor-symbolic",
-            "code": "text-editor-symbolic",
-            "codium": "text-editor-symbolic",
-            "org.gnome.settings": "preferences-system-symbolic",
-            "pavucontrol": "audio-volume-high-symbolic",
-            "org.gnome.eog": "image-viewer-symbolic",
-            "eog": "image-viewer-symbolic",
-            "vlc": "video-player-symbolic",
-            "mpv": "video-player-symbolic",
+            "foot": ["utilities-terminal", "utilities-terminal-symbolic"],
+            "footclient": ["utilities-terminal", "utilities-terminal-symbolic"],
+            "org.gnome.nautilus": ["system-file-manager",
+                                   "system-file-manager-symbolic"],
+            "nautilus": ["system-file-manager", "system-file-manager-symbolic"],
+            "thunar": ["system-file-manager", "system-file-manager-symbolic"],
+            "dolphin": ["system-file-manager", "system-file-manager-symbolic"],
+            "chromium": ["web-browser", "web-browser-symbolic",
+                         "chromium"],
+            "google-chrome": ["web-browser", "web-browser-symbolic",
+                              "google-chrome"],
+            "org.gnome.texteditor": ["text-editor", "text-editor-symbolic",
+                                     "org.gnome.TextEditor"],
+            "code": ["visual-studio-code", "text-editor",
+                     "text-editor-symbolic"],
+            "codium": ["vscodium", "text-editor", "text-editor-symbolic"],
+            "org.gnome.settings": ["preferences-system",
+                                   "preferences-system-symbolic"],
+            "pavucontrol": ["multimedia-volume-control",
+                            "audio-volume-high-symbolic"],
+            "org.gnome.eog": ["image-viewer", "image-viewer-symbolic",
+                              "org.gnome.eog"],
+            "eog": ["image-viewer", "image-viewer-symbolic"],
+            "vlc": ["vlc", "video-player-symbolic"],
+            "mpv": ["mpv", "video-player-symbolic"],
         }
-        mapped = table.get(low)
-        if mapped and Panel._theme_has(mapped):
-            return mapped
+        for cand in table.get(low, []):
+            if Panel._theme_has(cand):
+                return cand
         return "application-x-executable-symbolic"
 
     def update_windows(self, items: list[dict]) -> None:

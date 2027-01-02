@@ -27,6 +27,11 @@ window.zde-panel-window,
   transition: background-color 180ms ease, box-shadow 220ms ease;
 }
 
+/* Top-bar mode: the floating gap flips from the bottom to the top edge. */
+.zde-pill.zde-pill-top {
+  margin: 8px 12px 0 12px;
+}
+
 .zde-pill button {
   background: transparent;
   border: 1px solid transparent;
@@ -293,6 +298,54 @@ window.zde-settings { background-color: @base; color: @text; }
 .zde-settings-h1 { font-size: 22px; font-weight: 900; color: @text; margin-bottom: 4px; }
 .zde-settings-hint { color: @subtext; font-size: 12.5px; margin-bottom: 16px; }
 
+/* Sidebar: user profile card and live search field. */
+.zde-profile {
+  background: alpha(@surface_alt, 0.55);
+  border: 1px solid @glass_edge;
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+.zde-avatar {
+  background: linear-gradient(135deg, @accent, @accent_strong);
+  color: @accent_fg;
+  font-weight: 900;
+  font-size: 18px;
+  border-radius: 999px;
+  min-width: 38px;
+  min-height: 38px;
+}
+.zde-profile-name { font-weight: 800; color: @text; font-size: 13.5px; }
+.zde-profile-sub { color: @subtext; font-size: 11px; }
+.zde-settings-search {
+  background: alpha(@base, 0.55);
+  border: 1px solid @border;
+  border-radius: 10px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  color: @text;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.zde-settings-search:focus {
+  border-color: @accent;
+  box-shadow: 0 0 0 3px alpha(@accent, 0.18);
+}
+
+/* Appearance extras: wallpaper thumb, font sample, night-light swatch. */
+.zde-wp-thumb {
+  border-radius: 10px;
+  border: 1px solid @glass_edge;
+  min-width: 72px;
+  min-height: 48px;
+}
+.zde-font-sample { color: @text; margin-top: 6px; }
+.zde-nl-preview {
+  border-radius: 8px;
+  border: 1px solid @glass_edge;
+  min-width: 46px;
+  min-height: 26px;
+}
+
 .zde-card {
   background-color: @solid_surface;
   border: 1px solid @border;
@@ -385,14 +438,21 @@ scrollbar slider:hover { background-color: @subtext; }
 .zde-cc-net { font-size: 12px; color: @subtext; }
 .zde-cc-link { background: transparent; color: @accent; font-weight: 800; border-radius: 9px; padding: 5px 9px; }
 .zde-cc-link:hover { background: alpha(@accent, .14); }
+/* Dark glass quick-settings card: white labels stay crisp on any theme. */
+.zde-cc-pop > contents {
+  background-color: alpha(@mantle, 0.90);
+  border: 1px solid @glass_edge;
+}
 .zde-cc-tile {
-  background: @surface_alt; border: 1px solid @border; border-radius: 16px;
+  background: alpha(@mantle, 0.78); border: 1px solid @glass_edge;
+  border-radius: 16px;
   padding: 10px 6px; min-height: 58px;
   transition: background-color 160ms ease, border-color 160ms ease,
               box-shadow 180ms ease, transform 150ms ease;
 }
+.zde-cc-tile label, .zde-cc-tile image { color: #ffffff; }
 .zde-cc-tile:hover {
-  background: @overlay;
+  background: alpha(@overlay, 0.85);
   border-color: alpha(@accent, 0.45);
   transform: translateY(-1px);
 }

@@ -22,6 +22,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
 from . import preferences  # noqa: E402
+from .icons import resolve as _resolve  # noqa: E402
 
 COMMON_LAYOUTS = ["us", "ara", "fr", "de", "es", "it", "ru", "tr", "gb"]
 
@@ -48,9 +49,15 @@ def build_control_center(panel) -> Gtk.MenuButton:
 
     cap = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
     icons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
-    net_ic = Gtk.Image.new_from_icon_name("zde-ic-wifi")
-    vol_ic = Gtk.Image.new_from_icon_name("audio-volume-high-symbolic")
-    power_ic = Gtk.Image.new_from_icon_name("zde-ic-power")
+    # Professional Papirus artwork first; the hand-made marks stay only as
+    # last-resort fallbacks on systems without the theme.
+    net_ic = Gtk.Image.new_from_icon_name(_resolve(
+        ["network-wireless", "zde-ic-wifi"], "zde-ic-wifi"))
+    vol_ic = Gtk.Image.new_from_icon_name(_resolve(
+        ["audio-volume-high", "audio-volume-high-symbolic"],
+        "audio-volume-high-symbolic"))
+    power_ic = Gtk.Image.new_from_icon_name(_resolve(
+        ["battery", "zde-ic-power"], "zde-ic-power"))
     kb_lbl = Gtk.Label(label=str(prefs.get("keyboard_layout", "us")).upper())
     kb_lbl.add_css_class("zde-cc-kb")
     clock = Gtk.Label(label=datetime.now().strftime("%H:%M"))
@@ -62,6 +69,8 @@ def build_control_center(panel) -> Gtk.MenuButton:
 
     pop = Gtk.Popover()
     pop.add_css_class("zde-popover")
+    # Dark glass backdrop for the quick-settings card (white tile text).
+    pop.add_css_class("zde-cc-pop")
     card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
     card.set_size_request(340, -1)
     pop.set_child(card)
@@ -123,17 +132,24 @@ def build_control_center(panel) -> Gtk.MenuButton:
         preferences.save({"dnd": dnd["v"]})
         refresh_tile_style(b, dnd["v"])
 
-    wifi_t = tile("zde-ic-wifi", "Wi-Fi", wifi_on["v"], toggle_wifi)
-    bt_t = tile("zde-ic-bluetooth", "Bluetooth", bt_on["v"], toggle_bt)
-    dnd_t = tile("zde-ic-dnd", "Silent", dnd["v"], toggle_dnd)
+    wifi_t = tile(_resolve(["network-wireless", "zde-ic-wifi"], "zde-ic-wifi"),
+                  "Wi-Fi", wifi_on["v"], toggle_wifi)
+    bt_t = tile(_resolve(["bluetooth", "zde-ic-bluetooth"], "zde-ic-bluetooth"),
+                "Bluetooth", bt_on["v"], toggle_bt)
+    dnd_t = tile(_resolve(["notifications-disabled", "zde-ic-dnd"], "zde-ic-dnd"),
+                 "Silent", dnd["v"], toggle_dnd)
 
     # ---- Audio ----
     vol_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-    vol_ic2 = Gtk.Image.new_from_icon_name("audio-volume-high-symbolic")
+    vol_ic2 = Gtk.Image.new_from_icon_name(_resolve(
+        ["audio-volume-high", "audio-volume-high-symbolic"],
+        "audio-volume-high-symbolic"))
     vol = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
     vol.set_hexpand(True); vol.set_draw_value(False)
     mute_b = Gtk.Button()
-    mute_b.set_icon_name("audio-volume-muted-symbolic")
+    mute_b.set_icon_name(_resolve(
+        ["audio-volume-muted", "audio-volume-muted-symbolic"],
+        "audio-volume-muted-symbolic"))
     mute_b.add_css_class("zde-icon-btn")
     vol_row.append(vol_ic2); vol_row.append(vol); vol_row.append(mute_b)
     card.append(vol_row)
@@ -152,13 +168,28 @@ def build_control_center(panel) -> Gtk.MenuButton:
         syncing["v"] = True
         vol.set_value(v)
         syncing["v"] = False
-        vol_ic2.set_from_icon_name(
-            "audio-volume-muted-symbolic" if muted or v == 0
-            else "audio-volume-low-symbolic" if v < 35
-            else "audio-volume-medium-symbolic" if v < 70
-            else "audio-volume-high-symbolic"
-        )
-        mute_b.set_icon_name("audio-volume-high-symbolic" if muted else "audio-volume-muted-symbolic")
+        # Colored Papirus volume marks with symbolic fallbacks.
+        if muted or v == 0:
+            vol_ic2.set_from_icon_name(_resolve(
+                ["audio-volume-muted", "audio-volume-muted-symbolic"],
+                "audio-volume-muted-symbolic"))
+        elif v < 35:
+            vol_ic2.set_from_icon_name(_resolve(
+                ["audio-volume-low", "audio-volume-low-symbolic"],
+                "audio-volume-low-symbolic"))
+        elif v < 70:
+            vol_ic2.set_from_icon_name(_resolve(
+                ["audio-volume-medium", "audio-volume-medium-symbolic"],
+                "audio-volume-medium-symbolic"))
+        else:
+            vol_ic2.set_from_icon_name(_resolve(
+                ["audio-volume-high", "audio-volume-high-symbolic"],
+                "audio-volume-high-symbolic"))
+        mute_b.set_icon_name(_resolve(
+            ["audio-volume-high", "audio-volume-high-symbolic"],
+            "audio-volume-high-symbolic") if muted else _resolve(
+            ["audio-volume-muted", "audio-volume-muted-symbolic"],
+            "audio-volume-muted-symbolic"))
 
     def on_vol(_s):
         if syncing["v"]:
@@ -203,32 +234,31 @@ def build_control_center(panel) -> Gtk.MenuButton:
         return "Offline"
 
     # ---- Power profiles ----
-    power_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-    power_lbl = Gtk.Label(label="Power"); power_lbl.add_css_class("muted")
-    power_row.append(power_lbl)
-    profiles = [("power-saver", "Saver"), ("balanced", "Balanced"), ("performance", "Perf")]
-    profile_btns: dict[str, Gtk.Button] = {}
-    current_profile = {"v": _run(["powerprofilesctl", "get"]) or "balanced"}
-    for pid, label in profiles:
-        b = Gtk.Button(label=label)
-        b.add_css_class("zde-cc-seg")
-        if pid == current_profile["v"]:
-            b.add_css_class("zde-cc-seg-on")
-        def set_profile(_b, p=pid):
-            if _have("powerprofilesctl"):
+    # The row is hidden entirely when power-profiles-daemon is not
+    # installed, so the UI never shows a "missing" placeholder.
+    if _have("powerprofilesctl"):
+        power_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        power_lbl = Gtk.Label(label="Power"); power_lbl.add_css_class("muted")
+        power_row.append(power_lbl)
+        profiles = [("power-saver", "Saver"), ("balanced", "Balanced"),
+                    ("performance", "Perf")]
+        profile_btns: dict[str, Gtk.Button] = {}
+        current_profile = {"v": _run(["powerprofilesctl", "get"]) or "balanced"}
+        for pid, label in profiles:
+            b = Gtk.Button(label=label)
+            b.add_css_class("zde-cc-seg")
+            if pid == current_profile["v"]:
+                b.add_css_class("zde-cc-seg-on")
+            def set_profile(_b, p=pid):
                 _run(["powerprofilesctl", "set", p])
                 current_profile["v"] = p
                 for k, bb in profile_btns.items():
                     bb.remove_css_class("zde-cc-seg-on")
                 profile_btns[p].add_css_class("zde-cc-seg-on")
-        b.connect("clicked", set_profile)
-        profile_btns[pid] = b
-        power_row.append(b)
-    if not _have("powerprofilesctl"):
-        for b in profile_btns.values():
-            b.set_sensitive(False)
-        power_lbl.set_text("Power (power-profiles-daemon missing)")
-    card.append(power_row)
+            b.connect("clicked", set_profile)
+            profile_btns[pid] = b
+            power_row.append(b)
+        card.append(power_row)
 
     # ---- Keyboard layout ----
     kb_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)

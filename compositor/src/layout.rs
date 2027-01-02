@@ -21,21 +21,26 @@ use crate::state::{LayoutMode, PANEL_HEIGHT, WINDOW_MARGIN};
 /// Gap between windows (logical pixels).
 pub const WINDOW_GAP: i32 = 6;
 
-/// Usable area after reserving the top bar and margins.
+/// Usable area after reserving the bar zone and margins.
+///
+/// `panel_top` flips the reserved bar band between the bottom (floating
+/// dock, default) and the top (macOS/GNOME-style bar).
 pub fn workspace_usable_area(
     space: &Space<Window>,
     output: &Output,
+    panel_top: bool,
 ) -> Rectangle<i32, Logical> {
     let geo = space
         .output_geometry(output)
         .unwrap_or_else(|| Rectangle::from_size((1280, 800).into()));
 
-    // The bar is now a floating bottom bar: reserve a top margin for windows, and a bar + gap at the bottom.
-    let bottom_reserve = PANEL_HEIGHT + 10;
+    // Reserve a bar + gap band on whichever edge the shell bar lives on.
+    let top_reserve = if panel_top { PANEL_HEIGHT + 10 } else { 0 };
+    let bottom_reserve = if panel_top { 0 } else { PANEL_HEIGHT + 10 };
     let x = geo.loc.x + WINDOW_MARGIN;
-    let y = geo.loc.y + WINDOW_MARGIN;
+    let y = geo.loc.y + WINDOW_MARGIN + top_reserve;
     let w = (geo.size.w - 2 * WINDOW_MARGIN).max(160);
-    let h = (geo.size.h - WINDOW_MARGIN - bottom_reserve).max(120);
+    let h = (geo.size.h - WINDOW_MARGIN - top_reserve - bottom_reserve).max(120);
 
     Rectangle::new((x, y).into(), (w, h).into())
 }
@@ -54,9 +59,10 @@ pub fn apply_layout(
     mode: LayoutMode,
     split_ratio: f32,
     gap: i32,
+    panel_top: bool,
     floating_geos: &mut HashMap<Window, Rectangle<i32, Logical>>,
 ) {
-    let usable = workspace_usable_area(space, output);
+    let usable = workspace_usable_area(space, output, panel_top);
     let output_geo = space
         .output_geometry(output)
         .unwrap_or_else(|| Rectangle::from_size(usable.size));

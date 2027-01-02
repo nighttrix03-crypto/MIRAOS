@@ -19,6 +19,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gdk, Gtk, Pango  # noqa: E402
 
+from ..icons import resolve as _resolve  # noqa: E402
+
 try:
     gi.require_version("Gtk4LayerShell", "1.0")
     from gi.repository import Gtk4LayerShell  # noqa: E402
@@ -179,15 +181,20 @@ class Launcher(Gtk.ApplicationWindow):
         power = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         power.add_css_class("zde-powerbar")
         power.set_halign(Gtk.Align.CENTER)
-        for icon, label, cmd, danger in (
-            ("system-shutdown-symbolic", "Power Off", "systemctl poweroff", True),
-            ("system-reboot-symbolic", "Restart", "systemctl reboot", False),
-            ("system-suspend-symbolic", "Suspend", "systemctl suspend", False),
-            ("system-log-out-symbolic", "Log Out", "__logout__", False),
+        for icons, label, cmd, danger in (
+            (["system-shutdown", "system-shutdown-symbolic"],
+             "Power Off", "systemctl poweroff", True),
+            (["system-reboot", "system-reboot-symbolic"],
+             "Restart", "systemctl reboot", False),
+            (["system-suspend", "system-suspend-symbolic"],
+             "Suspend", "systemctl suspend", False),
+            (["system-log-out", "system-log-out-symbolic"],
+             "Log Out", "__logout__", False),
         ):
             b = Gtk.Button()
             box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            img = Gtk.Image.new_from_icon_name(icon)
+            # Papirus colored marks first, symbolic fallbacks for bare systems.
+            img = Gtk.Image.new_from_icon_name(_resolve(icons, icons[-1]))
             box.append(img)
             box.append(Gtk.Label(label=_i18n.tr(label)))
             b.set_child(box)

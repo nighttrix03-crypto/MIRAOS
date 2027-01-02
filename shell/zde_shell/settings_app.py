@@ -8,6 +8,7 @@ to work in nested mode.
 
 from __future__ import annotations
 
+import getpass
 import os
 import re
 import shutil
@@ -20,6 +21,31 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
 from . import i18n, preferences  # noqa: E402
+from .icons import resolve as _resolve  # noqa: E402
+
+# Professional icon candidates per settings section: crisp Papirus artwork
+# first, the legacy ZDE marks and symbolic names as fallbacks.
+SECTION_ICONS = {
+    "appearance": ["preferences-desktop-theme", "zde-set-appearance",
+                   "applications-graphics"],
+    "desktop": ["user-desktop", "zde-set-desktop", "preferences-desktop"],
+    "layout": ["preferences-system-windows", "zde-set-layout", "view-grid"],
+    "display": ["video-display", "zde-set-display",
+                "preferences-desktop-display"],
+    "network": ["network-wireless", "zde-set-network",
+                "preferences-system-network"],
+    "bluetooth": ["bluetooth", "zde-set-bluetooth"],
+    "sound": ["multimedia-volume-control", "zde-set-sound",
+              "audio-volume-high"],
+    "power": ["battery", "zde-set-power",
+              "preferences-system-power-management"],
+    "drivers": ["computer", "zde-set-drivers", "utilities-hardware"],
+    "language": ["preferences-desktop-locale", "zde-set-language"],
+    "keyboard": ["input-keyboard", "zde-set-keyboard"],
+    "shortcuts": ["preferences-desktop-keyboard-shortcuts",
+                  "zde-set-shortcuts"],
+    "about": ["help-about", "zde-set-about", "computer"],
+}
 
 THEME_LABELS = {
     "catppuccin-mocha": "Catppuccin Mocha", "tokyo-night": "Tokyo Night",
@@ -128,25 +154,50 @@ class SettingsWindow(Gtk.ApplicationWindow):
         root = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         self.set_child(root)
 
-        # Sidebar
+        # Sidebar: profile card, live search, then the section navigation.
         side_scroll = Gtk.ScrolledWindow()
-        side_scroll.set_size_request(230, -1)
+        side_scroll.set_size_request(250, -1)
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         side.add_css_class("zde-settings-sidebar")
-        brand = Gtk.Label(label="ZDE Settings")
-        brand.add_css_class("zde-brand"); brand.set_xalign(0)
-        side.append(brand)
+
+        try:
+            user = getpass.getuser()
+        except Exception:
+            user = "mira"
+        prof = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        prof.add_css_class("zde-profile")
+        avatar = Gtk.Label(label=(user[:1] or "M").upper())
+        avatar.add_css_class("zde-avatar")
+        ptexts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        pname = Gtk.Label(label=user)
+        pname.add_css_class("zde-profile-name"); pname.set_xalign(0)
+        psub = Gtk.Label(label="MiraOS 2.0 · ZDE")
+        psub.add_css_class("zde-profile-sub"); psub.set_xalign(0)
+        ptexts.append(pname); ptexts.append(psub)
+        prof.append(avatar); prof.append(ptexts)
+        side.append(prof)
+
+        search = Gtk.Entry()
+        search.set_placeholder_text("Search settings…")
+        search.add_css_class("zde-settings-search")
+        search.connect("changed", lambda e: self._filter_nav(e.get_text()))
+        side.append(search)
+
         self.nav: dict[str, Gtk.Button] = {}
+        self.nav_labels: dict[str, str] = {}
         for key, label, icon in SECTIONS:
             b = Gtk.Button()
             b.add_css_class("zde-settings-nav")
             box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-            img = Gtk.Image.new_from_icon_name(icon)
+            # Papirus icons first; legacy ZDE marks remain as fallbacks.
+            img = Gtk.Image.new_from_icon_name(
+                _resolve(SECTION_ICONS.get(key, [icon]), icon))
             lb = Gtk.Label(label=i18n.tr(label)); lb.set_xalign(0)
             box.append(img); box.append(lb)
             b.set_child(box)
             b.connect("clicked", lambda _b, k=key: self.show(k))
             self.nav[key] = b
+            self.nav_labels[key] = str(label)
             side.append(b)
         side_scroll.set_child(side)
         root.append(side_scroll)
@@ -180,6 +231,13 @@ class SettingsWindow(Gtk.ApplicationWindow):
                 b.add_css_class("zde-settings-nav-active")
             else:
                 b.remove_css_class("zde-settings-nav-active")
+
+    def _filter_nav(self, text: str) -> None:
+        """Live sidebar search: hide sections that do not match the query."""
+        q = (text or "").casefold().strip()
+        for key, btn in self.nav.items():
+            label = self.nav_labels.get(key, key).casefold()
+            btn.set_visible(not q or q in label or q in key)
 
     def page(self, key: str, title: str, subtitle: str = "") -> Gtk.Box:
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -230,10 +288,22 @@ class SettingsWindow(Gtk.ApplicationWindow):
     def _build_appearance(self) -> None:
         body = self.page("appearance", "Appearance & Material You",
                          "Choose a theme. Colors are applied instantly and persisted.")
+
+        # Live miniature of the desktop, repainted per selected theme.
+        preview = self.card(body, "Live preview",
+                            "A miniature of the desktop in the selected theme.")
+        self.theme_preview = Gtk.DrawingArea()
+        self.theme_preview.set_content_height(150)
+        self.theme_preview.set_draw_func(
+            lambda a, cr, w, h: self._draw_theme_preview(
+                cr, w, h, self.prefs.get("theme", "catppuccin-mocha")))
+        preview.append(self.theme_preview)
+
         card = self.card(body, "Themes")
         flow = Gtk.FlowBox(); flow.set_selection_mode(Gtk.SelectionMode.NONE)
         flow.set_max_children_per_line(5); flow.set_min_children_per_line(2)
         active = self.prefs.get("theme", "catppuccin-mocha")
+        self._theme_buttons: dict[str, Gtk.Button] = {}
         for tid, label in THEME_LABELS.items():
             b = Gtk.Button(); b.add_css_class("zde-theme-card")
             if tid == active:
@@ -249,10 +319,16 @@ class SettingsWindow(Gtk.ApplicationWindow):
             v.append(sw); v.append(nm); b.set_child(v)
             b.connect("clicked", lambda _b, t=tid: self._set_theme(t))
             flow.insert(b, -1)
+            self._theme_buttons[tid] = b
         card.append(flow)
 
         wp = self.card(body, "Wallpaper", "Set a desktop wallpaper image.")
         r = self.row(wp)
+        # Thumbnail of the current wallpaper (or an empty swatch).
+        self.wp_thumb = Gtk.Image()
+        self.wp_thumb.set_pixel_size(72)
+        self.wp_thumb.add_css_class("zde-wp-thumb")
+        r.append(self.wp_thumb)
         self.wp_label = Gtk.Label(label=self.prefs.get("wallpaper") or "Theme color only")
         self.wp_label.set_hexpand(True); self.wp_label.set_xalign(0); self.wp_label.set_ellipsize(3)
         choose = Gtk.Button(label="Choose image"); choose.add_css_class("zde-accent-btn")
@@ -260,15 +336,35 @@ class SettingsWindow(Gtk.ApplicationWindow):
         clear = Gtk.Button(label="Remove"); clear.add_css_class("zde-ghost-btn")
         clear.connect("clicked", lambda _b: self._set_wallpaper(""))
         r.append(self.wp_label); r.append(choose); r.append(clear)
+        self._update_wp_thumb()
 
         font = self.card(body, "Font scaling", "Interface text scale (persisted).")
         r = self.row(font)
         scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0.8, 1.6, 0.05)
         scale.set_value(float(self.prefs.get("font_scale", 1.0))); scale.set_hexpand(True)
         val = Gtk.Label(label=f"{scale.get_value():.2f}x")
-        scale.connect("value-changed", lambda s: (val.set_label(f"{s.get_value():.2f}x"),
-                                                  self.save(font_scale=round(s.get_value(), 2))))
+        # Live sample rendered at the chosen scale.
+        self.font_sample = Gtk.Label(label="The quick brown fox — MiraOS 2.0")
+        self.font_sample.add_css_class("zde-font-sample")
+        self.font_sample.set_xalign(0)
+        self._font_prov = Gtk.CssProvider()
+        self.font_sample.get_style_context().add_provider(
+            self._font_prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        def update_font_sample(s) -> None:
+            size = max(9, int(14 * float(s.get_value())))
+            self._font_prov.load_from_data(
+                f".zde-font-sample {{ font-size: {size}px; }}".encode())
+
+        def on_font(s):
+            val.set_label(f"{s.get_value():.2f}x")
+            self.save(font_scale=round(s.get_value(), 2))
+            update_font_sample(s)
+
+        scale.connect("value-changed", on_font)
         r.append(scale); r.append(val)
+        update_font_sample(scale)
+        font.append(self.font_sample)
 
         snd = self.card(body, "System Sounds",
                         "Subtle feedback sounds for interface actions.")
@@ -286,6 +382,141 @@ class SettingsWindow(Gtk.ApplicationWindow):
         self.save(theme=tid)
         if hasattr(self.zde, "apply_theme"):
             self.zde.apply_theme(tid)
+        # Repaint the live theme preview with the new palette.
+        preview = getattr(self, "theme_preview", None)
+        if preview is not None:
+            preview.queue_draw()
+        active = getattr(self, "_theme_buttons", None)
+        if active:
+            for t, btn in active.items():
+                if t == tid:
+                    btn.add_css_class("zde-theme-active")
+                else:
+                    btn.remove_css_class("zde-theme-active")
+
+    # ------------------------- theme preview helpers ----------------------- #
+    @staticmethod
+    def _theme_tokens(tid: str) -> dict:
+        """Parse the @define-color tokens of a theme file."""
+        path = Path(__file__).resolve().parent / "themes" / f"{tid}.css"
+        tokens: dict = {}
+        try:
+            for line in path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line.startswith("@define-color"):
+                    continue
+                parts = line.split(None, 2)
+                if len(parts) >= 3:
+                    tokens[parts[1]] = parts[2].strip().rstrip(";")
+        except OSError:
+            pass
+        return tokens
+
+    @staticmethod
+    def _color_to_rgba(value: str):
+        """Convert #rgb/#rrggbb or rgb()/rgba() CSS values to cairo RGBA."""
+        value = (value or "").strip()
+        if value.startswith("#"):
+            h = value.lstrip("#")
+            try:
+                if len(h) == 6:
+                    return (int(h[0:2], 16) / 255.0, int(h[2:4], 16) / 255.0,
+                            int(h[4:6], 16) / 255.0, 1.0)
+                if len(h) == 3:
+                    return (int(h[0], 16) / 15.0, int(h[1], 16) / 15.0,
+                            int(h[2], 16) / 15.0, 1.0)
+            except ValueError:
+                pass
+        m = re.match(
+            r"rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*"
+            r"(?:,\s*([\d.]+)\s*)?\)", value)
+        if m:
+            return (float(m.group(1)) / 255.0, float(m.group(2)) / 255.0,
+                    float(m.group(3)) / 255.0,
+                    float(m.group(4)) if m.group(4) else 1.0)
+        return (0.5, 0.5, 0.5, 1.0)
+
+    @staticmethod
+    def _round_rect(cr, x: float, y: float, w: float, h: float, r: float) -> None:
+        """Trace a rounded-rectangle sub-path (cairo has none built in)."""
+        import math
+        cr.new_sub_path()
+        cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+        cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+        cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+        cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+        cr.close_path()
+
+    def _draw_theme_preview(self, cr, w: int, h: int, tid: str) -> None:
+        """Paint a miniature desktop in the selected theme's palette."""
+        t = self._theme_tokens(tid)
+        base = self._color_to_rgba(t.get("base", "#1e1e2e"))
+        mantle = self._color_to_rgba(t.get("mantle", "#181825"))
+        surface = self._color_to_rgba(t.get("surface_alt", "#313244"))
+        solid = self._color_to_rgba(t.get("solid_surface", "#252537"))
+        accent = self._color_to_rgba(t.get("accent", "#89b4fa"))
+        accent2 = self._color_to_rgba(t.get("accent_strong", "#b4befe"))
+        text = self._color_to_rgba(t.get("text", "#cdd6f4"))
+        subtext = self._color_to_rgba(t.get("subtext", "#a6adc8"))
+        danger = self._color_to_rgba(t.get("danger", "#f38ba8"))
+        warning = self._color_to_rgba(t.get("warning", "#f9e2af"))
+        success = self._color_to_rgba(t.get("success", "#a6e3a1"))
+
+        cr.set_source_rgba(*base)
+        cr.paint()
+
+        # Mock window.
+        wx, wy = w * 0.07, h * 0.10
+        ww, wh = w * 0.86, h * 0.58
+        self._round_rect(cr, wx, wy, ww, wh, 10)
+        cr.set_source_rgba(*solid)
+        cr.fill_preserve()
+        cr.set_source_rgba(*subtext, 0.35)
+        cr.set_line_width(1)
+        cr.stroke()
+
+        # Title bar with traffic-light dots.
+        cr.save()
+        self._round_rect(cr, wx, wy, ww, 22, 10)
+        cr.clip()
+        cr.set_source_rgba(*mantle)
+        cr.paint()
+        cr.restore()
+        for i, c in enumerate((danger, warning, success)):
+            cr.set_source_rgba(*c)
+            cr.arc(wx + 14 + i * 14, wy + 11, 4, 0, 6.283185)
+            cr.fill()
+
+        # Content lines and an accent button.
+        cr.set_source_rgba(*text, 0.85)
+        cr.rectangle(wx + 14, wy + 34, ww * 0.5, 6)
+        cr.fill()
+        cr.set_source_rgba(*subtext, 0.6)
+        for row in range(3):
+            cr.rectangle(wx + 14, wy + 50 + row * 12, ww * (0.7 - row * 0.15), 5)
+            cr.fill()
+        bx, by = wx + ww - 110, wy + wh - 34
+        self._round_rect(cr, bx, by, 96, 22, 8)
+        cr.set_source_rgba(*accent)
+        cr.fill_preserve()
+        cr.set_source_rgba(*accent2, 0.55)
+        cr.set_line_width(2)
+        cr.stroke()
+
+        # Floating dock pill.
+        dw = w * 0.4
+        dx = (w - dw) / 2
+        dy = h - 26
+        self._round_rect(cr, dx, dy, dw, 16, 8)
+        cr.set_source_rgba(*surface, 0.9)
+        cr.fill_preserve()
+        cr.set_source_rgba(1, 1, 1, 0.14)
+        cr.set_line_width(1)
+        cr.stroke()
+        for i in range(5):
+            cr.set_source_rgba(*accent, 0.5 + 0.1 * i)
+            cr.arc(dx + 24 + i * (dw - 48) / 4, dy + 8, 4, 0, 6.283185)
+            cr.fill()
 
     def _choose_wallpaper(self, _b) -> None:
         dlg = Gtk.FileDialog(); dlg.set_title("Choose wallpaper")
@@ -305,6 +536,22 @@ class SettingsWindow(Gtk.ApplicationWindow):
         self.wp_label.set_label(path or "Theme color only")
         if hasattr(self.zde, "apply_wallpaper"):
             self.zde.apply_wallpaper(path)
+        self._update_wp_thumb()
+
+    def _update_wp_thumb(self) -> None:
+        """Show a thumbnail of the current wallpaper inside the card."""
+        thumb = getattr(self, "wp_thumb", None)
+        if thumb is None:
+            return
+        path = str(self.prefs.get("wallpaper") or "")
+        if path and os.path.isfile(path):
+            try:
+                thumb.set_from_file(path)
+                thumb.set_pixel_size(72)
+                return
+            except Exception:
+                pass
+        thumb.clear()
 
     # ----------------------------- Desktop/Dock -------------------------- #
     def _build_desktop(self) -> None:
@@ -348,6 +595,20 @@ class SettingsWindow(Gtk.ApplicationWindow):
         note = Gtk.Label(xalign=0); note.add_css_class("muted")
         note.set_text("Height and opacity apply instantly; gaps apply via the compositor.")
         d.append(note)
+
+        # Bar position: top bar (macOS/GNOME) or bottom dock (Windows/KDE).
+        pos_card = self.card(body, "Bar position",
+                             "Switch instantly between a top bar and a bottom dock.")
+        r = self.row(pos_card)
+        self._pos_buttons: dict[str, Gtk.Button] = {}
+        current = str(self.prefs.get("panel_position", "bottom"))
+        for pid, label in (("top", "Top Bar (macOS / GNOME style)"),
+                           ("bottom", "Bottom Dock (Windows 11 / KDE style)")):
+            b = Gtk.Button(label=label)
+            b.add_css_class("zde-accent-btn" if pid == current else "zde-ghost-btn")
+            b.connect("clicked", lambda _b, p=pid: self._set_panel_position(p))
+            self._pos_buttons[pid] = b
+            r.append(b)
 
         # Panel elements: workspaces + layout button (both optional, off by default).
         p = self.card(body, "Panel elements")
@@ -482,6 +743,19 @@ class SettingsWindow(Gtk.ApplicationWindow):
             else:
                 btn.remove_css_class("zde-theme-active")
 
+    def _set_panel_position(self, pos: str) -> None:
+        """Move the bar live and remember the choice for the next session."""
+        self.save(panel_position=pos)
+        panel = getattr(self.zde, "panel", None)
+        if panel is not None and hasattr(panel, "set_panel_position"):
+            panel.set_panel_position(pos)
+        else:
+            self.ipc("set_panel_position", pos)
+        for pid, btn in getattr(self, "_pos_buttons", {}).items():
+            btn.remove_css_class("zde-accent-btn")
+            btn.remove_css_class("zde-ghost-btn")
+            btn.add_css_class("zde-accent-btn" if pid == pos else "zde-ghost-btn")
+
     # ----------------------------- Display -------------------------------- #
     def _build_display(self) -> None:
         body = self.page("display", "Display & Night Light", "Output information and comfort.")
@@ -499,12 +773,38 @@ class SettingsWindow(Gtk.ApplicationWindow):
         temp = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 2500, 6500, 100)
         temp.set_value(int(self.prefs.get("night_temp", 4000))); temp.set_hexpand(True)
         tv = Gtk.Label(label=f"{int(temp.get_value())}K")
-        temp.connect("value-changed", lambda s: tv.set_label(f"{int(s.get_value())}K"))
+        # Warm-tint swatch that follows the temperature slider live.
+        self.nl_preview = Gtk.Box()
+        self.nl_preview.add_css_class("zde-nl-preview")
+        self.nl_preview.set_size_request(46, 26)
+        self._nl_prov = Gtk.CssProvider()
+        self.nl_preview.get_style_context().add_provider(
+            self._nl_prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        def update_nl_preview(_s=None) -> None:
+            kelvin = int(temp.get_value())
+            t = max(0.0, min(1.0, (kelvin - 2500) / 4000.0))
+            rr = int(255)
+            gg = int((0.72 + 0.26 * t) * 255)
+            bb = int((0.42 + 0.55 * t) * 255)
+            self._nl_prov.load_from_data(
+                f".zde-nl-preview {{ background: rgba({rr},{gg},{bb},0.85); }}"
+                .encode())
+
+        def on_temp(s):
+            tv.set_label(f"{int(s.get_value())}K")
+            self.save(night_temp=int(s.get_value()))
+            update_nl_preview()
+
+        temp.connect("value-changed", on_temp)
         def toggle_nl(s, _):
-            on = s.get_active(); self.save(night_light=on, night_temp=int(temp.get_value()))
+            on = s.get_active()
+            self.save(night_light=on, night_temp=int(temp.get_value()))
         sw.connect("state-set", toggle_nl)
         r.append(Gtk.Label(label="Enable")); r.append(sw)
-        r2 = self.row(nl); r2.append(Gtk.Label(label="Temperature")); r2.append(temp); r2.append(tv)
+        r2 = self.row(nl); r2.append(Gtk.Label(label="Temperature")); r2.append(temp)
+        r2.append(tv); r2.append(self.nl_preview)
+        update_nl_preview()
         note = Gtk.Label(xalign=0); note.add_css_class("muted"); note.set_wrap(True)
         note.set_text("Color gamma/CTM is applied by the compositor's DRM backend. In the "
                       "nested windowed session the preference is saved and activates on DRM.")
@@ -594,6 +894,24 @@ class SettingsWindow(Gtk.ApplicationWindow):
         mute.connect("clicked", lambda _b: run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]))
         r.append(scale); r.append(v); r.append(mute)
 
+        # Microphone input: dedicated slider and mute (wpctl source).
+        mic_card = self.card(body, "Microphone", "Input device level and mute.")
+        r2 = self.row(mic_card)
+        out_m = run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"])
+        m2 = re.search(r"([0-9.]+)", out_m)
+        mic_vol = int(float(m2.group(1)) * 100) if m2 else 0
+        mic_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+        mic_scale.set_value(mic_vol); mic_scale.set_hexpand(True)
+        mv = Gtk.Label(label=f"{mic_vol}%")
+        mic_scale.connect("value-changed", lambda s: (
+            mv.set_label(f"{int(s.get_value())}%"),
+            run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SOURCE@",
+                 f"{s.get_value()/100:.2f}"])))
+        mic_mute = Gtk.Button(label="Mute"); mic_mute.add_css_class("zde-ghost-btn")
+        mic_mute.connect("clicked", lambda _b: run(
+            ["wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"]))
+        r2.append(mic_scale); r2.append(mv); r2.append(mic_mute)
+
         d = self.card(body, "Devices")
         info = Gtk.Label(xalign=0); info.set_wrap(True)
         info.set_text(run(["wpctl", "status"], 4)[:1600] or "wpctl not available")
@@ -615,9 +933,11 @@ class SettingsWindow(Gtk.ApplicationWindow):
             else:
                 b.set_sensitive(False)
             r.append(b)
-        note = Gtk.Label(xalign=0); note.add_css_class("muted")
-        note.set_text("powerprofilesctl not found — install power-profiles-daemon.")
-        c.append(note)
+        # Only mention the missing daemon when it really is missing.
+        if not have("powerprofilesctl"):
+            note = Gtk.Label(xalign=0); note.add_css_class("muted")
+            note.set_text("powerprofilesctl not found — install power-profiles-daemon.")
+            c.append(note)
 
         # Idle Power Savings Settings Card
         c2 = self.card(body, "Power Saving")
